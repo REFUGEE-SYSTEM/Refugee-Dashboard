@@ -328,7 +328,7 @@ def pbms_kpis(
                   WHERE {bg_where}
                 ) DISTINCT_ENV
                 LEFT JOIN disbursement_batch db ON db.disbursement_envelope_id = DISTINCT_ENV.id
-                LEFT JOIN LATERAL json_array_elements(db.disbursements) AS elem ON true
+                LEFT JOIN LATERAL jsonb_array_elements(db.disbursements::jsonb) AS elem ON true
                 """,
                 bg_params,
             )
@@ -393,7 +393,7 @@ def pbms_cycle_breakdown(f: PbmsFilters = Depends(_pbms_filters), settings: Sett
                   e.total_disbursement_quantity AS total_fund
                 FROM disbursement_envelope e
                 LEFT JOIN disbursement_batch db ON db.disbursement_envelope_id = e.id
-                LEFT JOIN LATERAL json_array_elements(db.disbursements) AS elem ON true
+                LEFT JOIN LATERAL jsonb_array_elements(db.disbursements::jsonb) AS elem ON true
                 WHERE {bg_where}
                 GROUP BY e.id, e.benefit_program_mnemonic, e.cycle_code_mnemonic, e.number_of_beneficiaries, e.total_disbursement_quantity
                 ORDER BY e.benefit_program_mnemonic, e.cycle_code_mnemonic
@@ -474,7 +474,7 @@ def pbms_entitlement_bands(f: PbmsFilters = Depends(_pbms_filters), settings: Se
                   COUNT(*) AS cnt
                 FROM disbursement_envelope e
                 JOIN disbursement_batch db ON db.disbursement_envelope_id = e.id
-                CROSS JOIN LATERAL json_array_elements(db.disbursements) AS elem
+                CROSS JOIN LATERAL jsonb_array_elements(db.disbursements::jsonb) AS elem
                 WHERE {bg_where}
                 GROUP BY 1
                 """,
