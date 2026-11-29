@@ -1,0 +1,101 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$ROOT_DIR"
+
+if [[ -f .env ]]; then
+  set -a
+  # shellcheck disable=SC1091
+  source .env
+  set +a
+fi
+
+API_PORT="${DASHBOARD_API_PORT:-8480}"
+REG_PORT="${REGISTRY_DASHBOARD_PORT:-8481}"
+PBMS_PORT="${PBMS_DASHBOARD_PORT:-8482}"
+
+FAIL=0
+pass() { printf '[PASS] %s\n' "$1"; }
+fail() { printf '[FAIL] %s\n' "$1" >&2; FAIL=1; }
+
+# 1. Verify ports are bound to 127.0.0.1 only
+for p in "$API_PORT" "$REG_PORT" "$PBMS_PORT"; do
+  if ss -ltn | grep -qE "127\.0\.0\.1:${p}\b" && ! ss -ltn | grep -qE "(0\.0\.0\.0|\*|\[::\]):${p}\b"; then
+    pass "Port ${p} bound to 127.0.0.1 only"
+  else
+    fail "Port ${p} is not bound exclusively to 127.0.0.1"
+  fi
+done
+
+# 2. Verify both UIs and config.json
+for pair in "Registry:${REG_PORT}:registry" "PBMS:${PBMS_PORT}:pbms"; do
+  IFS=: read -r name port expected_mode <<< "$pair"
+  code="$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:${port}/")"
+  [[ "$code" == "200" ]] && pass "${name} UI / -> HTTP 200 (:${port})" || fail "${name} UI / -> HTTP ${code}"
+  cfg="$(curl -s "http://127.0.0.1:${port}/config.json")"
+  echo "$cfg" | grep -q "\"mode\":\"${expected_mode}\"" && pass "${name} UI config.json mode=${expected_mode}" || fail "${name} UI config.json unexpected: ${cfg}"
+done
+
+# 3. Verify API /ping + all aggregate endpoints & zero PII keys
+python3 - "$API_PORT" <<'PY'
+import json, sys, urllib.request
+
+port = sys.argv[1]
+base = f"http://127.0.0.1:{port}"
+pii_keys = {
+    "given_name", "first_name", "middle_name", "last_name", "record_name",
+    "functional_record_id", "internal_record_id", "foundational_id",
+    "record_image_document_id", "consent_document_id", "household_phone",
+    "household_address", "beneficiary_id", "registrant_id", "bank_account", "fa_value",
+}
+
+def check_no_pii(obj, path=""):
+    if isinstance(obj, dict):
+        for k, v in obj.items():
+            if k in pii_keys:
+                raise AssertionError(f"Forbidden PII key {k!r} at {path}")
+            check_no_pii(v, f"{path}.{k}")
+    elif isinstance(obj, list):
+        for idx, v in enumerate(obj):
+            check_no_pii(v, f"{path}[{idx}]")
+
+endpoints = [
+    "/ping",
+    "/api/registry/filters",
+    "/api/registry/kpis",
+    "/api/registry/charts/legal-status",
+    "/api/registry/charts/age-bands",
+    "/api/registry/charts/gender",
+    "/api/registry/charts/top-countries",
+    "/api/registry/charts/trend",
+    "/api/pbms/filters",
+    "/api/pbms/kpis",
+    "/api/pbms/charts/cycle-breakdown",
+    "/api/pbms/charts/status-donut",
+    "/api/pbms/charts/entitlement-bands",
+    "/api/pbms/charts/top-programmes",
+    "/api/pbms/charts/trend",
+]
+for ep in endpoints:
+    with urllib.request.urlopen(f"{base}{ep}", timeout=10) as r:
+        assert r.status == 200, f"{ep} -> {r.status}"
+        data = json.loads(r.read().decode())
+        check_no_pii(data, ep)
+    print(f"[PASS] API {ep} -> HTTP 200 (PII-free JSON)")
+PY
+
+# 4. Verify no password leaks in compose logs
+if [[ -n "${DASHBOARD_RO_PASSWORD:-}" ]]; then
+  if docker compose logs 2>&1 | grep -Fq "${DASHBOARD_RO_PASSWORD}"; then
+    fail "Password found in container logs!"
+  else
+    pass "No password found in container logs"
+  fi
+fi
+
+if [[ "$FAIL" -ne 0 ]]; then
+  echo "[smoke-test] FAILED" >&2
+  exit 1
+fi
+echo "[smoke-test] All checks PASSED."
