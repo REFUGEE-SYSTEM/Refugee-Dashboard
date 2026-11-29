@@ -69,7 +69,8 @@ run_sql() {
   local container="$1"
   local db="$2"
   local sql="$3"
-  docker exec -i -e RO_USER="$RO_USER" -e RO_PASS="$RO_PASS" -e TARGET_DB="$db" "$container" \
+  export RO_USER RO_PASS
+  TARGET_DB="$db" docker exec -i -e RO_USER -e RO_PASS -e TARGET_DB "$container" \
     sh -c 'psql -v ON_ERROR_STOP=1 -U "${POSTGRES_USER:-postgres}" -d "$TARGET_DB"' <<< "$sql"
 }
 
