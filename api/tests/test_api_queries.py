@@ -1,0 +1,82 @@
+import os
+import sys
+import unittest
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
+
+from app.cache import TTLCache
+from app.queries import (
+    FORBIDDEN_PII_KEYS,
+    PbmsFilters,
+    RegistryFilters,
+    build_bgtask_where,
+    build_pbms_list_where,
+    build_registry_age_bands_sql,
+    build_registry_grouped_sql,
+    build_registry_kpi_sql,
+    build_registry_trend_sql,
+    suppress_count,
+)
+
+
+class TestApiQueries(unittest.TestCase):
+    def test_registry_sql_is_parameterized_and_has_no_pii_columns(self):
+        f = RegistryFilters(
+            record_status="ACTIVE",
+            legal_status="RECOGNISED_REFUGEE",
+            gender="FEMALE",
+            country_of_origin="SSD",
+            has_household="true",
+            uasc_status="NO",
+        )
+        for builder in (build_registry_kpi_sql, build_registry_age_bands_sql, build_registry_trend_sql):
+            sql, params = builder(f)
+            self.assertIn("%s", sql)
+            self.assertNotIn("RECOGNISED_REFUGEE", sql)
+            self.assertEqual(len(params), 6)
+            for pii in FORBIDDEN_PII_KEYS:
+                self.assertNotIn(pii, sql)
+
+        sql_g, params_g = build_registry_grouped_sql(f, "legal_status")
+        self.assertEqual(params_g[0], "UNKNOWN")
+        self.assertEqual(len(params_g), 7)
+        with self.assertRaises(ValueError):
+            build_registry_grouped_sql(f, "given_name")
+
+    def test_pbms_sql_builders_parameterized(self):
+        f = PbmsFilters(
+            programme="Refugee Cash Program",
+            cycle_name="Disbursement Cycle 3",
+            list_stage="disbursement",
+            approval_status="APPROVED",
+        )
+        bg_sql, bg_params = build_bgtask_where(f)
+        self.assertEqual(bg_params, ["Refugee Cash Program", "Disbursement Cycle 3"])
+        self.assertNotIn("Refugee Cash Program", bg_sql)
+
+        pbms_sql, pbms_params = build_pbms_list_where(f)
+        self.assertEqual(pbms_params, ["Refugee Cash Program", "Disbursement Cycle 3", "disbursement", "APPROVED"])
+        self.assertNotIn("APPROVED", pbms_sql)
+
+    def test_min_cell_size_suppression(self):
+        self.assertEqual(suppress_count(3, 0), {"value": 3, "suppressed": False})
+        self.assertEqual(suppress_count(3, 5), {"value": None, "suppressed": True, "threshold": 5})
+        self.assertEqual(suppress_count(5, 5), {"value": 5, "suppressed": False})
+        self.assertEqual(suppress_count(0, 5), {"value": 0, "suppressed": False})
+
+    def test_ttl_cache(self):
+        c = TTLCache(ttl_seconds=60)
+        calls = 0
+
+        def loader():
+            nonlocal calls
+            calls += 1
+            return {"ok": calls}
+
+        self.assertEqual(c.get_or_set("k", loader), {"ok": 1})
+        self.assertEqual(c.get_or_set("k", loader), {"ok": 1})
+        self.assertEqual(calls, 1)
+
+
+if __name__ == "__main__":
+    unittest.main()

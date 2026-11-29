@@ -1,0 +1,76 @@
+services:
+  dashboard-api:
+    build:
+      context: .
+      dockerfile: docker/api/Dockerfile
+    restart: unless-stopped
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    ports:
+      - "127.0.0.1:${DASHBOARD_API_PORT:-8480}:8480"
+    environment:
+      DASHBOARD_RO_USER: ${DASHBOARD_RO_USER:-dashboard_ro}
+      DASHBOARD_RO_PASSWORD: ${DASHBOARD_RO_PASSWORD:?DASHBOARD_RO_PASSWORD is required}
+      DASHBOARD_DB_HOST: ${DASHBOARD_DB_HOST:-host.docker.internal}
+      REGISTRY_DB_PORT: ${REGISTRY_DB_PORT:-5535}
+      REGISTRY_DB_NAME: ${REGISTRY_DB_NAME:-refugee_registry_db}
+      PBMS_DB_PORT: ${PBMS_DB_PORT:-5635}
+      PBMS_DB_NAME: ${PBMS_DB_NAME:-pbmsdb}
+      BGTASK_DB_NAME: ${BGTASK_DB_NAME:-bgtaskdb}
+      SPAR_DB_PORT: ${SPAR_DB_PORT:-5735}
+      SPAR_DB_NAME: ${SPAR_DB_NAME:-spardb}
+      BRIDGE_DB_PORT: ${BRIDGE_DB_PORT:-5736}
+      BRIDGE_DB_NAME: ${BRIDGE_DB_NAME:-g2pbridgedb}
+      CACHE_TTL_SECONDS: ${CACHE_TTL_SECONDS:-45}
+      MIN_CELL_SIZE: ${MIN_CELL_SIZE:-0}
+    healthcheck:
+      test: ["CMD-SHELL", "python3 -c 'import urllib.request; urllib.request.urlopen(\"http://127.0.0.1:8480/ping\")'"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+    networks:
+      - refugee_dashboard_net
+
+  dashboard-registry-ui:
+    build:
+      context: .
+      dockerfile: docker/ui/Dockerfile
+    restart: unless-stopped
+    depends_on:
+      dashboard-api:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${REGISTRY_DASHBOARD_PORT:-8481}:8080"
+    environment:
+      DASHBOARD_MODE: registry
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/healthz || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+    networks:
+      - refugee_dashboard_net
+
+  dashboard-pbms-ui:
+    build:
+      context: .
+      dockerfile: docker/ui/Dockerfile
+    restart: unless-stopped
+    depends_on:
+      dashboard-api:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${PBMS_DASHBOARD_PORT:-8482}:8080"
+    environment:
+      DASHBOARD_MODE: pbms
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/healthz || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+    networks:
+      - refugee_dashboard_net
+
+networks:
+  refugee_dashboard_net:
+    name: ${COMPOSE_PROJECT_NAME:-refugee-dashboard}_net

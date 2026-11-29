@@ -1,0 +1,582 @@
+from contextlib import contextmanager
+from typing import Any, Dict, List, Optional
+
+import psycopg2
+import psycopg2.extras
+from fastapi import Depends, FastAPI, Query
+
+from .cache import TTLCache
+from .config import Settings, get_settings
+from .queries import (
+    PbmsFilters,
+    RegistryFilters,
+    build_bgtask_where,
+    build_pbms_list_where,
+    build_registry_age_bands_sql,
+    build_registry_grouped_sql,
+    build_registry_kpi_sql,
+    build_registry_trend_sql,
+    suppress_count,
+)
+
+app = FastAPI(title="Refugee Dashboard Aggregate API", version="1.0.0")
+_cache_by_ttl: Dict[int, TTLCache] = {}
+
+
+def _get_cache(settings: Settings) -> TTLCache:
+    ttl = settings.cache_ttl_seconds
+    if ttl not in _cache_by_ttl:
+        _cache_by_ttl[ttl] = TTLCache(ttl_seconds=ttl)
+    return _cache_by_ttl[ttl]
+
+
+@contextmanager
+def _connect(host: str, port: int, dbname: str, user: str, password: str):
+    conn = psycopg2.connect(
+        host=host,
+        port=port,
+        dbname=dbname,
+        user=user,
+        password=password,
+        connect_timeout=5,
+    )
+    try:
+        yield conn
+    finally:
+        conn.close()
+
+
+def _fetchall(conn, sql: str, params: List[Any] = None) -> List[Dict[str, Any]]:
+    with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
+        cur.execute(sql, params or [])
+        return [dict(row) for row in cur.fetchall()]
+
+
+def _fetchone(conn, sql: str, params: List[Any] = None) -> Dict[str, Any]:
+    rows = _fetchall(conn, sql, params)
+    return rows[0] if rows else {}
+
+
+def _reg_filters(
+    record_status: Optional[str] = Query(None),
+    legal_status: Optional[str] = Query(None),
+    gender: Optional[str] = Query(None),
+    country_of_origin: Optional[str] = Query(None),
+    has_household: Optional[str] = Query(None),
+    uasc_status: Optional[str] = Query(None),
+) -> RegistryFilters:
+    return RegistryFilters(
+        record_status=record_status or None,
+        legal_status=legal_status or None,
+        gender=gender or None,
+        country_of_origin=country_of_origin or None,
+        has_household=has_household or None,
+        uasc_status=uasc_status or None,
+    )
+
+
+def _pbms_filters(
+    programme: Optional[str] = Query(None),
+    cycle_name: Optional[str] = Query(None),
+    list_stage: Optional[str] = Query(None),
+    approval_status: Optional[str] = Query(None),
+) -> PbmsFilters:
+    return PbmsFilters(
+        programme=programme or None,
+        cycle_name=cycle_name or None,
+        list_stage=list_stage or None,
+        approval_status=approval_status or None,
+    )
+
+
+@app.get("/ping")
+def ping():
+    return {"status": "ok"}
+
+
+# ---------------- Dashboard 1: Refugee Registry ----------------
+
+@app.get("/api/registry/filters")
+def registry_filters(settings: Settings = Depends(get_settings)):
+    cache = _get_cache(settings)
+
+    def _load():
+        with _connect(settings.db_host, settings.registry_port, settings.registry_db, settings.ro_user, settings.ro_password) as conn:
+            def distinct_vals(col: str) -> List[str]:
+                rows = _fetchall(
+                    conn,
+                    f"SELECT DISTINCT {col} AS v FROM g2p_register_refugees WHERE {col} IS NOT NULL AND {col} <> '' ORDER BY 1",
+                )
+                return [r["v"] for r in rows]
+
+            return {
+                "record_status": distinct_vals("record_status"),
+                "legal_status": distinct_vals("legal_status"),
+                "gender": distinct_vals("gender"),
+                "country_of_origin": distinct_vals("country_of_origin"),
+                "uasc_status": distinct_vals("unaccompanied_separated_status"),
+                "has_household": ["true", "false"],
+            }
+
+    return cache.get_or_set("reg:filters", _load)
+
+
+@app.get("/api/registry/kpis")
+def registry_kpis(
+    f: RegistryFilters = Depends(_reg_filters),
+    settings: Settings = Depends(get_settings),
+):
+    cache = _get_cache(settings)
+    key = f"reg:kpis:{f}"
+
+    def _load():
+        sql, params = build_registry_kpi_sql(f)
+        with _connect(settings.db_host, settings.registry_port, settings.registry_db, settings.ro_user, settings.ro_password) as conn:
+            row = _fetchone(conn, sql, params)
+        m = settings.min_cell_size
+        return {
+            "total_registered": suppress_count(row.get("total_registered"), m),
+            "active_count": suppress_count(row.get("active_count"), m),
+            "pct_female": {"value": float(row.get("pct_female") or 0.0), "suppressed": False},
+            "female_count": suppress_count(row.get("female_count"), m),
+            "children_u18": suppress_count(row.get("children_u18"), m),
+            "uasc_or_medical": suppress_count(row.get("uasc_or_medical"), m),
+            "uasc_count": suppress_count(row.get("uasc_count"), m),
+            "medical_count": suppress_count(row.get("medical_count"), m),
+            "wg_disabilities": suppress_count(row.get("wg_disabilities"), m),
+        }
+
+    return cache.get_or_set(key, _load)
+
+
+def _reg_grouped(f: RegistryFilters, settings: Settings, col: str, cache_prefix: str):
+    cache = _get_cache(settings)
+    key = f"{cache_prefix}:{f}"
+
+    def _load():
+        sql, params = build_registry_grouped_sql(f, col)
+        with _connect(settings.db_host, settings.registry_port, settings.registry_db, settings.ro_user, settings.ro_password) as conn:
+            rows = _fetchall(conn, sql, params)
+        m = settings.min_cell_size
+        return {
+            "items": [
+                {"label": r["label"], **suppress_count(r["cnt"], m)}
+                for r in rows
+            ]
+        }
+
+    return cache.get_or_set(key, _load)
+
+
+@app.get("/api/registry/charts/legal-status")
+def registry_legal_status(f: RegistryFilters = Depends(_reg_filters), settings: Settings = Depends(get_settings)):
+    return _reg_grouped(f, settings, "legal_status", "reg:legal")
+
+
+@app.get("/api/registry/charts/gender")
+def registry_gender(f: RegistryFilters = Depends(_reg_filters), settings: Settings = Depends(get_settings)):
+    return _reg_grouped(f, settings, "gender", "reg:gender")
+
+
+@app.get("/api/registry/charts/top-countries")
+def registry_top_countries(f: RegistryFilters = Depends(_reg_filters), settings: Settings = Depends(get_settings)):
+    return _reg_grouped(f, settings, "country_of_origin", "reg:countries")
+
+
+@app.get("/api/registry/charts/age-bands")
+def registry_age_bands(f: RegistryFilters = Depends(_reg_filters), settings: Settings = Depends(get_settings)):
+    cache = _get_cache(settings)
+    key = f"reg:age:{f}"
+    order = ["0-4", "5-11", "12-17", "18-59", "60+", "Unknown"]
+
+    def _load():
+        sql, params = build_registry_age_bands_sql(f)
+        with _connect(settings.db_host, settings.registry_port, settings.registry_db, settings.ro_user, settings.ro_password) as conn:
+            rows = _fetchall(conn, sql, params)
+        by_band = {r["age_band"]: r["cnt"] for r in rows}
+        m = settings.min_cell_size
+        return {
+            "items": [
+                {"label": band, **suppress_count(by_band.get(band, 0), m)}
+                for band in order
+                if band in by_band or band != "Unknown"
+            ]
+        }
+
+    return cache.get_or_set(key, _load)
+
+
+@app.get("/api/registry/charts/trend")
+def registry_trend(f: RegistryFilters = Depends(_reg_filters), settings: Settings = Depends(get_settings)):
+    cache = _get_cache(settings)
+    key = f"reg:trend:{f}"
+
+    def _load():
+        sql, params = build_registry_trend_sql(f)
+        with _connect(settings.db_host, settings.registry_port, settings.registry_db, settings.ro_user, settings.ro_password) as conn:
+            rows = _fetchall(conn, sql, params)
+        m = settings.min_cell_size
+        return {
+            "items": [
+                {
+                    "date": r["date"],
+                    "daily": suppress_count(r["daily_count"], m),
+                    "cumulative": suppress_count(r["cumulative_count"], m),
+                }
+                for r in rows
+            ]
+        }
+
+    return cache.get_or_set(key, _load)
+
+
+# ---------------- Dashboard 2: PBMS Programme ----------------
+
+@app.get("/api/pbms/filters")
+def pbms_filters(settings: Settings = Depends(get_settings)):
+    cache = _get_cache(settings)
+
+    def _load():
+        with _connect(settings.db_host, settings.pbms_port, settings.pbms_db, settings.ro_user, settings.ro_password) as conn:
+            progs = _fetchall(conn, "SELECT program_mnemonic AS name FROM g2p_program_definition ORDER BY id")
+            cycles = _fetchall(
+                conn,
+                """
+                SELECT DISTINCT p.program_mnemonic AS programme, dc.cycle_mnemonic AS cycle_name
+                FROM g2p_disbursement_cycle dc
+                JOIN g2p_program_definition p ON p.id = dc.program_id
+                ORDER BY 1, 2
+                """,
+            )
+            stages = _fetchall(conn, "SELECT DISTINCT list_stage FROM g2p_beneficiary_list WHERE list_stage IS NOT NULL ORDER BY 1")
+            approvals = _fetchall(conn, "SELECT DISTINCT workflow_approval_status FROM g2p_beneficiary_list WHERE workflow_approval_status IS NOT NULL ORDER BY 1")
+        return {
+            "programmes": [r["name"] for r in progs],
+            "cycles": cycles,
+            "list_stages": [r["list_stage"] for r in stages],
+            "approval_statuses": [r["workflow_approval_status"] for r in approvals],
+        }
+
+    return cache.get_or_set("pbms:filters", _load)
+
+
+def _get_pbms_program_names(settings: Settings, f: PbmsFilters) -> List[str]:
+    with _connect(settings.db_host, settings.pbms_port, settings.pbms_db, settings.ro_user, settings.ro_password) as conn:
+        if f.programme:
+            rows = _fetchall(conn, "SELECT program_mnemonic FROM g2p_program_definition WHERE program_mnemonic = %s", [f.programme])
+        else:
+            rows = _fetchall(conn, "SELECT program_mnemonic FROM g2p_program_definition")
+    return [r["program_mnemonic"] for r in rows]
+
+
+@app.get("/api/pbms/kpis")
+def pbms_kpis(
+    f: PbmsFilters = Depends(_pbms_filters),
+    settings: Settings = Depends(get_settings),
+):
+    cache = _get_cache(settings)
+    key = f"pbms:kpis:{f}"
+
+    def _load():
+        m = settings.min_cell_size
+        pbms_where = ["1=1"]
+        pbms_params: List[Any] = []
+        if f.programme:
+            pbms_where.append("p.program_mnemonic = %s")
+            pbms_params.append(f.programme)
+        dc_where = list(pbms_where)
+        dc_params = list(pbms_params)
+        if f.cycle_name:
+            dc_where.append("dc.cycle_mnemonic = %s")
+            dc_params.append(f.cycle_name)
+
+        with _connect(settings.db_host, settings.pbms_port, settings.pbms_db, settings.ro_user, settings.ro_password) as conn:
+            p_cnt = _fetchone(
+                conn,
+                f"SELECT COUNT(DISTINCT p.id) AS cnt FROM g2p_program_definition p WHERE {' AND '.join(pbms_where)}",
+                pbms_params,
+            ).get("cnt", 0)
+            dc_cnt = _fetchone(
+                conn,
+                f"""
+                SELECT COUNT(DISTINCT dc.id) AS cnt
+                FROM g2p_disbursement_cycle dc
+                JOIN g2p_program_definition p ON p.id = dc.program_id
+                WHERE {' AND '.join(dc_where)}
+                """,
+                dc_params,
+            ).get("cnt", 0)
+            prog_names = _fetchall(
+                conn,
+                f"SELECT program_mnemonic FROM g2p_program_definition p WHERE {' AND '.join(pbms_where)}",
+                pbms_params,
+            )
+            allowed_progs = [r["program_mnemonic"] for r in prog_names]
+
+        bg_where, bg_params = build_bgtask_where(f)
+        # If list_stage == 'enrollment' or approval_status == 'REJECTED'/'PENDING' with no disbursement envelopes:
+        with _connect(settings.db_host, settings.pbms_port, settings.bgtask_db, settings.ro_user, settings.ro_password) as conn:
+            bg_row = _fetchone(
+                conn,
+                f"""
+                SELECT
+                  COUNT(DISTINCT CASE WHEN (elem->>'entitlement')::numeric > 0 THEN elem->>'beneficiary_id' END) AS distinct_entitled,
+                  COALESCE(SUM(DISTINCT_ENV.total_qty), 0) AS total_fund
+                FROM (
+                  SELECT e.id, e.total_disbursement_quantity AS total_qty
+                  FROM disbursement_envelope e
+                  WHERE {bg_where}
+                ) DISTINCT_ENV
+                LEFT JOIN disbursement_batch db ON db.disbursement_envelope_id = DISTINCT_ENV.id
+                LEFT JOIN LATERAL json_array_elements(db.disbursements) AS elem ON true
+                """,
+                bg_params,
+            )
+            env_sum_row = _fetchone(
+                conn,
+                f"SELECT COALESCE(SUM(e.total_disbursement_quantity), 0) AS total_fund FROM disbursement_envelope e WHERE {bg_where}",
+                bg_params,
+            )
+
+        blocked_fund = 0.0
+        if allowed_progs:
+            br_clauses = ["ec.funds_blocked_with_bank = 'FUNDS_BLOCK_SUCCESS'", "e.benefit_program_mnemonic = ANY(%s)"]
+            br_params: List[Any] = [allowed_progs]
+            if f.cycle_name:
+                br_clauses.append("e.cycle_code_mnemonic = %s")
+                br_params.append(f.cycle_name)
+            with _connect(settings.db_host, settings.bridge_port, settings.bridge_db, settings.ro_user, settings.ro_password) as conn:
+                br_row = _fetchone(
+                    conn,
+                    f"""
+                    SELECT COALESCE(SUM(e.total_disbursement_quantity), 0) AS blocked_fund
+                    FROM disbursement_envelopes e
+                    JOIN envelope_batch_status_for_cash ec ON ec.disbursement_envelope_id = e.id
+                    WHERE {' AND '.join(br_clauses)}
+                    """,
+                    br_params,
+                )
+                blocked_fund = float(br_row.get("blocked_fund") or 0)
+
+        with _connect(settings.db_host, settings.spar_port, settings.spar_db, settings.ro_user, settings.ro_password) as conn:
+            spar_row = _fetchone(conn, "SELECT COUNT(*) FILTER (WHERE active = true) AS active_cnt FROM id_fa_mappings")
+
+        return {
+            "programmes": suppress_count(p_cnt, m),
+            "disbursement_cycles": suppress_count(dc_cnt, m),
+            "distinct_people_entitled": suppress_count(bg_row.get("distinct_entitled"), m),
+            "total_fund_ugx": {"value": float(env_sum_row.get("total_fund") or 0), "suppressed": False},
+            "funds_blocked_ugx": {"value": blocked_fund, "suppressed": False},
+            "active_spar_mappings": suppress_count(spar_row.get("active_cnt"), m),
+        }
+
+    return cache.get_or_set(key, _load)
+
+
+@app.get("/api/pbms/charts/cycle-breakdown")
+def pbms_cycle_breakdown(f: PbmsFilters = Depends(_pbms_filters), settings: Settings = Depends(get_settings)):
+    cache = _get_cache(settings)
+    key = f"pbms:breakdown:{f}"
+
+    def _load():
+        m = settings.min_cell_size
+        bg_where, bg_params = build_bgtask_where(f)
+        with _connect(settings.db_host, settings.pbms_port, settings.bgtask_db, settings.ro_user, settings.ro_password) as conn:
+            bg_rows = _fetchall(
+                conn,
+                f"""
+                SELECT
+                  e.benefit_program_mnemonic AS programme,
+                  e.cycle_code_mnemonic AS cycle_name,
+                  e.number_of_beneficiaries AS declared_count,
+                  COUNT(*) FILTER (WHERE (elem->>'entitlement')::numeric > 0) AS entitled_count,
+                  e.total_disbursement_quantity AS total_fund
+                FROM disbursement_envelope e
+                LEFT JOIN disbursement_batch db ON db.disbursement_envelope_id = e.id
+                LEFT JOIN LATERAL json_array_elements(db.disbursements) AS elem ON true
+                WHERE {bg_where}
+                GROUP BY e.id, e.benefit_program_mnemonic, e.cycle_code_mnemonic, e.number_of_beneficiaries, e.total_disbursement_quantity
+                ORDER BY e.benefit_program_mnemonic, e.cycle_code_mnemonic
+                """,
+                bg_params,
+            )
+        return {
+            "items": [
+                {
+                    "label": f"{r['programme']} — {r['cycle_name']}",
+                    "programme": r["programme"],
+                    "cycle_name": r["cycle_name"],
+                    "declared": suppress_count(r["declared_count"], m),
+                    "entitled": suppress_count(r["entitled_count"], m),
+                    "total_fund": float(r["total_fund"] or 0),
+                }
+                for r in bg_rows
+            ]
+        }
+
+    return cache.get_or_set(key, _load)
+
+
+@app.get("/api/pbms/charts/status-donut")
+def pbms_status_donut(f: PbmsFilters = Depends(_pbms_filters), settings: Settings = Depends(get_settings)):
+    cache = _get_cache(settings)
+    key = f"pbms:status_donut:{f}"
+
+    def _load():
+        m = settings.min_cell_size
+        where, params = build_pbms_list_where(f)
+        with _connect(settings.db_host, settings.pbms_port, settings.pbms_db, settings.ro_user, settings.ro_password) as conn:
+            rows = _fetchall(
+                conn,
+                f"""
+                SELECT
+                  CASE
+                    WHEN bl.list_stage = 'enrollment' THEN 'enrolment:' || COALESCE(bl.eligibility_process_status, 'unknown')
+                    ELSE 'env:' || COALESCE(bl.envelope_creation_status, 'unknown') || ' / batch:' || COALESCE(bl.disbursement_batch_creation_status, 'unknown')
+                  END AS status_label,
+                  COUNT(*) AS cnt
+                FROM g2p_beneficiary_list bl
+                JOIN g2p_program_definition p ON p.id = bl.program_id
+                LEFT JOIN g2p_disbursement_cycle dc ON dc.id = bl.disbursement_cycle_id
+                LEFT JOIN g2p_enrollment_cycle ec ON ec.id = bl.enrollment_cycle_id
+                WHERE {where}
+                GROUP BY 1
+                ORDER BY cnt DESC, 1 ASC
+                """,
+                params,
+            )
+        return {"items": [{"label": r["status_label"], **suppress_count(r["cnt"], m)} for r in rows]}
+
+    return cache.get_or_set(key, _load)
+
+
+@app.get("/api/pbms/charts/entitlement-bands")
+def pbms_entitlement_bands(f: PbmsFilters = Depends(_pbms_filters), settings: Settings = Depends(get_settings)):
+    cache = _get_cache(settings)
+    key = f"pbms:bands:{f}"
+    order = ["0 (Not entitled)", "1-49", "50", "51-99", "100+"]
+
+    def _load():
+        m = settings.min_cell_size
+        bg_where, bg_params = build_bgtask_where(f)
+        with _connect(settings.db_host, settings.pbms_port, settings.bgtask_db, settings.ro_user, settings.ro_password) as conn:
+            rows = _fetchall(
+                conn,
+                f"""
+                SELECT
+                  CASE
+                    WHEN COALESCE((elem->>'entitlement')::numeric, 0) <= 0 THEN '0 (Not entitled)'
+                    WHEN (elem->>'entitlement')::numeric < 50 THEN '1-49'
+                    WHEN (elem->>'entitlement')::numeric = 50 THEN '50'
+                    WHEN (elem->>'entitlement')::numeric < 100 THEN '51-99'
+                    ELSE '100+'
+                  END AS band,
+                  COUNT(*) AS cnt
+                FROM disbursement_envelope e
+                JOIN disbursement_batch db ON db.disbursement_envelope_id = e.id
+                CROSS JOIN LATERAL json_array_elements(db.disbursements) AS elem
+                WHERE {bg_where}
+                GROUP BY 1
+                """,
+                bg_params,
+            )
+        by_band = {r["band"]: r["cnt"] for r in rows}
+        return {"items": [{"label": b, **suppress_count(by_band.get(b, 0), m)} for b in order if by_band.get(b, 0) > 0 or not rows]}
+
+    return cache.get_or_set(key, _load)
+
+
+@app.get("/api/pbms/charts/top-programmes")
+def pbms_top_programmes(f: PbmsFilters = Depends(_pbms_filters), settings: Settings = Depends(get_settings)):
+    cache = _get_cache(settings)
+    key = f"pbms:top_progs:{f}"
+
+    def _load():
+        m = settings.min_cell_size
+        p_where = ["1=1"]
+        p_params: List[Any] = []
+        if f.programme:
+            p_where.append("p.program_mnemonic = %s")
+            p_params.append(f.programme)
+        with _connect(settings.db_host, settings.pbms_port, settings.pbms_db, settings.ro_user, settings.ro_password) as conn:
+            progs = _fetchall(
+                conn,
+                f"""
+                SELECT p.program_mnemonic, p.target_registry,
+                       COUNT(DISTINCT dc.id) AS disb_cycles,
+                       COUNT(DISTINCT ec.id) AS enrol_cycles
+                FROM g2p_program_definition p
+                LEFT JOIN g2p_disbursement_cycle dc ON dc.program_id = p.id
+                LEFT JOIN g2p_enrollment_cycle ec ON ec.program_id = p.id
+                WHERE {' AND '.join(p_where)}
+                GROUP BY p.id, p.program_mnemonic, p.target_registry
+                ORDER BY p.id
+                """,
+                p_params,
+            )
+        bg_where, bg_params = build_bgtask_where(f)
+        with _connect(settings.db_host, settings.pbms_port, settings.bgtask_db, settings.ro_user, settings.ro_password) as conn:
+            totals = _fetchall(
+                conn,
+                f"""
+                SELECT e.benefit_program_mnemonic AS programme,
+                       COUNT(DISTINCT e.id) AS envelopes,
+                       COALESCE(SUM(e.total_disbursement_quantity), 0) AS total_fund
+                FROM disbursement_envelope e
+                WHERE {bg_where}
+                GROUP BY 1
+                """,
+                bg_params,
+            )
+        tot_map = {r["programme"]: r for r in totals}
+        items = []
+        for p in progs:
+            name = p["program_mnemonic"]
+            t = tot_map.get(name, {})
+            amt = float(t.get("total_fund") or 0)
+            envs = int(t.get("envelopes") or 0)
+            note = f"{envs} envelope(s)" if envs > 0 else "No envelopes created yet (pending/failed)"
+            items.append(
+                {
+                    "programme": name,
+                    "disbursement_cycles": suppress_count(p["disb_cycles"], m),
+                    "enrolment_cycles": suppress_count(p["enrol_cycles"], m),
+                    "total_fund_ugx": amt,
+                    "note": note,
+                }
+            )
+        items.sort(key=lambda x: (-x["total_fund_ugx"], x["programme"]))
+        return {"items": items}
+
+    return cache.get_or_set(key, _load)
+
+
+@app.get("/api/pbms/charts/trend")
+def pbms_trend(f: PbmsFilters = Depends(_pbms_filters), settings: Settings = Depends(get_settings)):
+    cache = _get_cache(settings)
+    key = f"pbms:trend:{f}"
+
+    def _load():
+        bg_where, bg_params = build_bgtask_where(f)
+        with _connect(settings.db_host, settings.pbms_port, settings.bgtask_db, settings.ro_user, settings.ro_password) as conn:
+            rows = _fetchall(
+                conn,
+                f"""
+                WITH daily AS (
+                  SELECT COALESCE(e.disbursement_schedule_date, CURRENT_DATE)::date AS d,
+                         SUM(e.total_disbursement_quantity) AS daily_qty
+                  FROM disbursement_envelope e
+                  WHERE {bg_where}
+                  GROUP BY 1
+                )
+                SELECT d::text AS date,
+                       daily_qty::float AS daily_amount,
+                       SUM(daily_qty) OVER (ORDER BY d)::float AS cumulative_amount
+                FROM daily
+                ORDER BY d ASC
+                """,
+                bg_params,
+            )
+        return {"items": rows}
+
+    return cache.get_or_set(key, _load)

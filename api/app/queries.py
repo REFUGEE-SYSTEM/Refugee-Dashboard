@@ -1,0 +1,188 @@
+from dataclasses import dataclass
+from typing import Any, Dict, List, Optional, Tuple
+
+
+FORBIDDEN_PII_KEYS = frozenset(
+    {
+        "given_name",
+        "first_name",
+        "middle_name",
+        "last_name",
+        "record_name",
+        "fathers_name",
+        "mothers_name",
+        "functional_record_id",
+        "internal_record_id",
+        "foundational_id",
+        "record_image_document_id",
+        "consent_document_id",
+        "household_phone",
+        "household_address",
+        "place_of_birth",
+        "beneficiary_id",
+        "registrant_id",
+        "bank_account",
+        "fa_value",
+    }
+)
+
+
+def suppress_count(value: Optional[int], min_cell_size: int) -> Dict[str, Any]:
+    """Optionally suppress small non-zero aggregate counts (< min_cell_size)."""
+    if value is None:
+        return {"value": 0, "suppressed": False}
+    v = int(value)
+    if min_cell_size > 0 and 0 < v < min_cell_size:
+        return {"value": None, "suppressed": True, "threshold": min_cell_size}
+    return {"value": v, "suppressed": False}
+
+
+@dataclass(frozen=True)
+class RegistryFilters:
+    record_status: Optional[str] = None
+    legal_status: Optional[str] = None
+    gender: Optional[str] = None
+    country_of_origin: Optional[str] = None
+    has_household: Optional[str] = None  # "true" | "false" | None
+    uasc_status: Optional[str] = None
+
+
+def build_registry_where(f: RegistryFilters) -> Tuple[str, List[Any]]:
+    clauses = ["1=1"]
+    params: List[Any] = []
+    if f.record_status:
+        clauses.append("record_status = %s")
+        params.append(f.record_status)
+    if f.legal_status:
+        clauses.append("legal_status = %s")
+        params.append(f.legal_status)
+    if f.gender:
+        clauses.append("gender = %s")
+        params.append(f.gender)
+    if f.country_of_origin:
+        clauses.append("country_of_origin = %s")
+        params.append(f.country_of_origin)
+    if f.has_household in ("true", "false"):
+        clauses.append("has_household = %s")
+        params.append(f.has_household == "true")
+    if f.uasc_status:
+        clauses.append("unaccompanied_separated_status = %s")
+        params.append(f.uasc_status)
+    return " AND ".join(clauses), params
+
+
+def build_registry_kpi_sql(f: RegistryFilters) -> Tuple[str, List[Any]]:
+    where, params = build_registry_where(f)
+    sql = f"""
+    SELECT
+      COUNT(*) AS total_registered,
+      COUNT(*) FILTER (WHERE record_status = 'ACTIVE') AS active_count,
+      COUNT(*) FILTER (WHERE gender = 'FEMALE') AS female_count,
+      ROUND(100.0 * COUNT(*) FILTER (WHERE gender = 'FEMALE') / NULLIF(COUNT(*), 0), 1) AS pct_female,
+      COUNT(*) FILTER (WHERE birth_date IS NOT NULL AND AGE(CURRENT_DATE, birth_date) < INTERVAL '18 years') AS children_u18,
+      COUNT(*) FILTER (WHERE unaccompanied_separated_status IN ('UNACCOMPANIED', 'SEPARATED') OR has_serious_medical_condition = true) AS uasc_or_medical,
+      COUNT(*) FILTER (WHERE unaccompanied_separated_status IN ('UNACCOMPANIED', 'SEPARATED')) AS uasc_count,
+      COUNT(*) FILTER (WHERE has_serious_medical_condition = true) AS medical_count,
+      COUNT(*) FILTER (
+        WHERE COALESCE(wg_seeing, 'NO_DIFFICULTY') <> 'NO_DIFFICULTY'
+           OR COALESCE(wg_hearing, 'NO_DIFFICULTY') <> 'NO_DIFFICULTY'
+           OR COALESCE(wg_walking, 'NO_DIFFICULTY') <> 'NO_DIFFICULTY'
+           OR COALESCE(wg_remembering, 'NO_DIFFICULTY') <> 'NO_DIFFICULTY'
+           OR COALESCE(wg_self_care, 'NO_DIFFICULTY') <> 'NO_DIFFICULTY'
+           OR COALESCE(wg_communicating, 'NO_DIFFICULTY') <> 'NO_DIFFICULTY'
+      ) AS wg_disabilities
+    FROM g2p_register_refugees
+    WHERE {where}
+    """.strip()
+    return sql, params
+
+
+def build_registry_grouped_sql(f: RegistryFilters, column: str, empty_label: str = "UNKNOWN") -> Tuple[str, List[Any]]:
+    allowed = {"legal_status", "gender", "country_of_origin"}
+    if column not in allowed:
+        raise ValueError(f"Unsupported grouping column: {column}")
+    where, params = build_registry_where(f)
+    sql = f"""
+    SELECT COALESCE(NULLIF({column}, ''), %s) AS label, COUNT(*) AS cnt
+    FROM g2p_register_refugees
+    WHERE {where}
+    GROUP BY 1
+    ORDER BY cnt DESC, label ASC
+    """.strip()
+    return sql, [empty_label, *params]
+
+
+def build_registry_age_bands_sql(f: RegistryFilters) -> Tuple[str, List[Any]]:
+    where, params = build_registry_where(f)
+    sql = f"""
+    SELECT
+      CASE
+        WHEN birth_date IS NULL THEN 'Unknown'
+        WHEN AGE(CURRENT_DATE, birth_date) < INTERVAL '5 years' THEN '0-4'
+        WHEN AGE(CURRENT_DATE, birth_date) < INTERVAL '12 years' THEN '5-11'
+        WHEN AGE(CURRENT_DATE, birth_date) < INTERVAL '18 years' THEN '12-17'
+        WHEN AGE(CURRENT_DATE, birth_date) < INTERVAL '60 years' THEN '18-59'
+        ELSE '60+'
+      END AS age_band,
+      COUNT(*) AS cnt
+    FROM g2p_register_refugees
+    WHERE {where}
+    GROUP BY 1
+    """.strip()
+    return sql, params
+
+
+def build_registry_trend_sql(f: RegistryFilters) -> Tuple[str, List[Any]]:
+    where, params = build_registry_where(f)
+    sql = f"""
+    WITH daily AS (
+      SELECT DATE_TRUNC('day', created_at)::date AS reg_date, COUNT(*) AS daily_count
+      FROM g2p_register_refugees
+      WHERE {where} AND created_at IS NOT NULL
+      GROUP BY 1
+    )
+    SELECT reg_date::text AS date,
+           daily_count,
+           SUM(daily_count) OVER (ORDER BY reg_date)::bigint AS cumulative_count
+    FROM daily
+    ORDER BY reg_date ASC
+    """.strip()
+    return sql, params
+
+
+@dataclass(frozen=True)
+class PbmsFilters:
+    programme: Optional[str] = None
+    cycle_name: Optional[str] = None
+    list_stage: Optional[str] = None
+    approval_status: Optional[str] = None
+
+
+def build_bgtask_where(f: PbmsFilters) -> Tuple[str, List[Any]]:
+    clauses = ["1=1"]
+    params: List[Any] = []
+    if f.programme:
+        clauses.append("e.benefit_program_mnemonic = %s")
+        params.append(f.programme)
+    if f.cycle_name:
+        clauses.append("e.cycle_code_mnemonic = %s")
+        params.append(f.cycle_name)
+    return " AND ".join(clauses), params
+
+
+def build_pbms_list_where(f: PbmsFilters) -> Tuple[str, List[Any]]:
+    clauses = ["1=1"]
+    params: List[Any] = []
+    if f.programme:
+        clauses.append("p.program_mnemonic = %s")
+        params.append(f.programme)
+    if f.cycle_name:
+        clauses.append("COALESCE(dc.cycle_mnemonic, ec.cycle_name) = %s")
+        params.append(f.cycle_name)
+    if f.list_stage:
+        clauses.append("bl.list_stage = %s")
+        params.append(f.list_stage)
+    if f.approval_status:
+        clauses.append("bl.workflow_approval_status = %s")
+        params.append(f.approval_status)
+    return " AND ".join(clauses), params
