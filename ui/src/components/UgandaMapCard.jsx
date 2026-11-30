@@ -19,7 +19,7 @@ export default function UgandaMapCard({
       return;
     }
     let cancelled = false;
-    fetch("/uganda-adm1.geojson")
+    fetch("/uganda-districts.geojson")
       .then((r) => {
         if (!r.ok) throw new Error(`HTTP ${r.status}`);
         return r.json();

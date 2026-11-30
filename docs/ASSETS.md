@@ -8,7 +8,7 @@
   - Source: user-provided image (`Glossy Uganda Flag Ribbon Swoosh.png`, `2172x724`, matching the Staff-Portal-Hub banner ribbon); licence to be confirmed by the project owner.
   - Processing: cropped to non-transparent bounding box, resized with Pillow `LANCZOS` to `677x220` and quantized/optimized to `11.2 KB` (`< 60 KB`).
 
-- `ui/public/uganda-adm1.geojson` (`146,329` bytes / `142.9 KB`, `137` Uganda districts):
+- `ui/public/uganda-districts.geojson` (`146,329` bytes / `142.9 KB`, `137` Uganda districts):
   - Source: geoBoundaries gbOpen `UGA` `ADM3` (note: in geoBoundaries UGA, `ADM1` = 4 regions, `ADM2` = 151 counties, **`ADM3` = 137 districts**).
   - Exact URL: `https://www.geoboundaries.org/data/snapshots/1c423398df24ddf6e730b116567d2181c9782778d0459c3f3b76ca2f9f12b6bc/gbOpen/UGA/ADM3/geoBoundaries-UGA-ADM3_simplified.geojson`
   - Boundary ID / Build Date: `UGA-ADM3-73843447` (`Nov 02, 2026`).

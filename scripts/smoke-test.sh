@@ -60,12 +60,12 @@ if [[ "$bcode" == "200" && "$btype" == image/png* && "${bsize:-0}" -lt 61440 ]];
 else
   fail "Overview /uganda-flag-banner.png unexpected: ${ov_banner}"
 fi
-ov_geo="$(curl -s -o /dev/null -w '%{http_code}:%{content_type}:%{size_download}' "http://127.0.0.1:${REG_PORT}/uganda-adm1.geojson")"
+ov_geo="$(curl -s -o /dev/null -w '%{http_code}:%{content_type}:%{size_download}' "http://127.0.0.1:${REG_PORT}/uganda-districts.geojson")"
 IFS=: read -r gcode gtype gsize <<< "$ov_geo"
 if [[ "$gcode" == "200" && ( "$gtype" == *json* || "$gtype" == *geo+json* ) && "${gsize:-0}" -lt 307200 ]]; then
-  pass "Overview /uganda-adm1.geojson -> HTTP 200 (${gtype}, ${gsize} bytes)"
+  pass "Overview /uganda-districts.geojson -> HTTP 200 (${gtype}, ${gsize} bytes)"
 else
-  fail "Overview /uganda-adm1.geojson unexpected: ${ov_geo}"
+  fail "Overview /uganda-districts.geojson unexpected: ${ov_geo}"
 fi
 
 # 3. Verify API /ping + all aggregate endpoints & zero PII keys

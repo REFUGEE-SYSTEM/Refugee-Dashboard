@@ -55,8 +55,8 @@ class TestUiHeaderLogo(unittest.TestCase):
             self.assertGreaterEqual(im.height, 192)
             self.assertLess(im.convert("RGBA").getchannel("A").getextrema()[0], 255)
 
-        geo = os.path.join(ROOT, "ui", "public", "uganda-adm1.geojson")
-        self.assertTrue(os.path.isfile(geo), "uganda-adm1.geojson missing")
+        geo = os.path.join(ROOT, "ui", "public", "uganda-districts.geojson")
+        self.assertTrue(os.path.isfile(geo), "uganda-districts.geojson missing")
         self.assertLess(os.path.getsize(geo), 300 * 1024)
         with open(geo, encoding="utf-8") as f:
             gj = json.load(f)

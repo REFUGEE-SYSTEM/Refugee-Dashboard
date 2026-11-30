@@ -6,7 +6,7 @@
   - `dashboard-registry-ui` (`127.0.0.1:8481`) and `dashboard-pbms-ui` (`127.0.0.1:8482`) are built from the same Vite + React 18 + ECharts 5.5.1 + `html2canvas` bundle (`ui/`). Nginx (`docker/ui/nginx.conf`) serves `/config.json` (`{"mode":"registry"|"pbms"}` written by `docker/ui/entrypoint.sh`), proxies `/api/` to `dashboard-api:8480`, and falls back to `/index.html` for client routes.
 - **Least-change routing decision**:
   - Serve the new **Refugee Management Overview** inside the existing `dashboard-registry-ui` container at **`/overview`** (detected via `window.location.pathname.startsWith("/overview")` before falling back to `/config.json` mode).
-  - **Why**: Zero new Docker containers, zero new host ports, reuses the same-origin `/api/` proxy, `/uganda-flag-*.png`, `/uganda-adm1.geojson`, and `html2canvas` screenshot pipeline.
+  - **Why**: Zero new Docker containers, zero new host ports, reuses the same-origin `/api/` proxy, `/uganda-flag-*.png`, `/uganda-districts.geojson`, and `html2canvas` screenshot pipeline.
   - Existing routes remain intact: `8481/` (Registry Dashboard = Sidebar "Individuals") and `8482/` (PBMS Dashboard = Sidebar "Programmes" / "Payments").
   - Sidebar navigation targets are configured via Vite environment variables (`VITE_OVERVIEW_URL`, `VITE_REGISTRY_DASHBOARD_URL`, `VITE_PBMS_DASHBOARD_URL`, `VITE_PORTAL_URL`) in `ui/src/config/nav.js` (no hard-coded `localhost` literals in components).
 
