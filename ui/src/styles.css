@@ -43,26 +43,36 @@ select:focus-visible {
   display: flex;
   align-items: center;
   gap: 12px;
+  min-width: 0;
+  flex: 1 1 auto;
 }
 
-.brand-logo {
-  height: 38px;
+.header-flag {
+  height: 32px;
   width: auto;
   display: block;
   flex-shrink: 0;
   object-fit: contain;
+  background: transparent;
 }
 
-.topbar h1 {
+.topbar-title {
   margin: 0;
-  font-size: 20px;
+  color: #ffffff;
+  font-size: 22px;
   font-weight: 700;
+  line-height: 1;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .topbar-actions {
   display: flex;
   align-items: center;
   gap: 10px;
+  margin-left: auto;
+  flex-shrink: 0;
 }
 
 .btn {
@@ -292,18 +302,6 @@ select:focus-visible {
 }
 
 @media (max-width: 860px) {
-  .topbar {
-    padding: 10px 14px;
-    flex-wrap: wrap;
-    gap: 8px;
-  }
-  .brand-logo {
-    max-height: 28px;
-    height: 28px;
-  }
-  .topbar h1 {
-    font-size: 17px;
-  }
   .shell {
     grid-template-columns: 1fr;
   }
@@ -315,5 +313,26 @@ select:focus-visible {
   }
   .kpi-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 640px) {
+  .topbar {
+    padding: 10px 12px;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .topbar-title-group {
+    gap: 8px;
+  }
+  .header-flag {
+    height: 26px;
+  }
+  .topbar-title {
+    font-size: 18px;
+  }
+  .btn {
+    padding: 6px 9px;
+    font-size: 12px;
   }
 }

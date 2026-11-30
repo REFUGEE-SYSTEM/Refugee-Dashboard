@@ -13,4 +13,4 @@ Two standalone, read-only aggregate dashboards styled with a branded header, lef
 
 See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), [docs/KNOWN_LIMITATIONS.md](docs/KNOWN_LIMITATIONS.md), [docs/LICENSES.md](docs/LICENSES.md), and [docs/VERSIONS.md](docs/VERSIONS.md).
 
-- Header branding uses `/uganda-flag-ribbon.png` (`360x120`, 30.5 KB, transparent RGBA PNG) on both dashboards; see [docs/ASSETS.md](docs/ASSETS.md).
+- Header branding uses `/uganda-flag.png` (`126x64` @2x retina, displayed at `63x32` px, transparent RGBA PNG) on both dashboards; see [docs/ASSETS.md](docs/ASSETS.md).

@@ -3,6 +3,7 @@ import html2canvas from "html2canvas";
 import EChartCard from "./components/EChartCard.jsx";
 
 const PALETTE = ["#0d7a6f", "#1c6ea4", "#d97706", "#4f46e5", "#dc2626", "#059669"];
+const HEADER_LOGO = { height: 32, width: 63, gap: 12, titleSize: 22 };
 
 function formatCell(cell) {
   if (!cell) return "0";
@@ -176,16 +177,16 @@ export default function App() {
       <header className="topbar">
         <div className="topbar-title-group">
           <img
-            src="/uganda-flag-ribbon.png"
+            src="/uganda-flag.png"
             alt="Uganda flag"
-            width={114}
-            height={38}
-            className="brand-logo"
+            width={HEADER_LOGO.width}
+            height={HEADER_LOGO.height}
+            className="header-flag"
             onError={(e) => {
               e.currentTarget.style.display = "none";
             }}
           />
-          <h1>{title}</h1>
+          <h1 className="topbar-title">{title}</h1>
         </div>
         <div className="topbar-actions">
           <button type="button" className="btn" onClick={() => window.history.back()} aria-label="Back">
