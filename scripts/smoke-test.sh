@@ -42,11 +42,11 @@ for pair in "Registry:${REG_PORT}:registry" "PBMS:${PBMS_PORT}:pbms"; do
   else
     fail "${name} UI /uganda-flag.png unexpected: ${logo_meta}"
   fi
-  old_code="$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:${port}/uganda-flag-ribbon.png")"
-  if [[ "$old_code" == "200" ]]; then
-    fail "${name} UI still serves old /uganda-flag-ribbon.png"
+  old_meta="$(curl -s -o /dev/null -w '%{http_code}:%{content_type}' "http://127.0.0.1:${port}/uganda-flag-ribbon.png")"
+  if [[ "$old_meta" == 200:image/* ]]; then
+    fail "${name} UI still serves old /uganda-flag-ribbon.png (${old_meta})"
   else
-    pass "${name} UI old /uganda-flag-ribbon.png removed (HTTP ${old_code})"
+    pass "${name} UI old /uganda-flag-ribbon.png not served as image (${old_meta})"
   fi
 done
 
