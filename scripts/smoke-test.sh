@@ -50,6 +50,24 @@ for pair in "Registry:${REG_PORT}:registry" "PBMS:${PBMS_PORT}:pbms"; do
   fi
 done
 
+# 2b. Verify /overview page, banner PNG, and Uganda GeoJSON on Registry UI
+ov_code="$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:${REG_PORT}/overview")"
+[[ "$ov_code" == "200" ]] && pass "Overview UI /overview -> HTTP 200 (:${REG_PORT})" || fail "Overview UI /overview -> HTTP ${ov_code}"
+ov_banner="$(curl -s -o /dev/null -w '%{http_code}:%{content_type}:%{size_download}' "http://127.0.0.1:${REG_PORT}/uganda-flag-banner.png")"
+IFS=: read -r bcode btype bsize <<< "$ov_banner"
+if [[ "$bcode" == "200" && "$btype" == image/png* && "${bsize:-0}" -lt 61440 ]]; then
+  pass "Overview /uganda-flag-banner.png -> HTTP 200 (${btype}, ${bsize} bytes)"
+else
+  fail "Overview /uganda-flag-banner.png unexpected: ${ov_banner}"
+fi
+ov_geo="$(curl -s -o /dev/null -w '%{http_code}:%{content_type}:%{size_download}' "http://127.0.0.1:${REG_PORT}/uganda-adm1.geojson")"
+IFS=: read -r gcode gtype gsize <<< "$ov_geo"
+if [[ "$gcode" == "200" && ( "$gtype" == *json* || "$gtype" == *geo+json* ) && "${gsize:-0}" -lt 307200 ]]; then
+  pass "Overview /uganda-adm1.geojson -> HTTP 200 (${gtype}, ${gsize} bytes)"
+else
+  fail "Overview /uganda-adm1.geojson unexpected: ${ov_geo}"
+fi
+
 # 3. Verify API /ping + all aggregate endpoints & zero PII keys
 python3 - "$API_PORT" <<'PY'
 import json, sys, urllib.request
@@ -82,6 +100,8 @@ endpoints = [
     "/api/registry/charts/gender",
     "/api/registry/charts/top-countries",
     "/api/registry/charts/trend",
+    "/api/registry/charts/districts",
+    "/api/registry/charts/composition",
     "/api/pbms/filters",
     "/api/pbms/kpis",
     "/api/pbms/charts/cycle-breakdown",

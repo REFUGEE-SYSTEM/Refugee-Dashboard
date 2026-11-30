@@ -1,0 +1,52 @@
+:root {
+  /* Brand Royal Blue Scale (derived from Staff-Portal-Hub blue-theme: #123F83, #1764C0, #123D9B) */
+  --blue-900: #0f2f63;
+  --blue-800: #123f83;
+  --blue-700: #1764c0;
+  --blue-600: #1d72d6;
+  --blue-100: #dce8f6;
+  --blue-50: #eff6ff;
+
+  /* Surfaces & Ink (WCAG AA verified >= 4.5:1) */
+  --bg-page: #f4f7fc;
+  --bg-card: #ffffff;
+  --border-subtle: #dce8f6;
+  --text-primary: #173456;
+  --text-muted: #4a607a;
+
+  /* Uganda Flag Accents (used sparingly) */
+  --ug-black: #000000;
+  --ug-gold: #fcdc04;
+  --ug-red: #d90000;
+
+  /* 6 KPI Tinted Card Tokens (large text >= 3:1, body/sub >= 4.5:1) */
+  --kpi-blue-bg: #eff6ff;
+  --kpi-blue-border: #bfdbfe;
+  --kpi-blue-ink: #123f83;
+  --kpi-blue-accent: #1764c0;
+
+  --kpi-green-bg: #ecfdf5;
+  --kpi-green-border: #a7f3d0;
+  --kpi-green-ink: #065f46;
+  --kpi-green-accent: #059669;
+
+  --kpi-purple-bg: #f5f3ff;
+  --kpi-purple-border: #ddd6fe;
+  --kpi-purple-ink: #4c1d95;
+  --kpi-purple-accent: #6d28d9;
+
+  --kpi-orange-bg: #fff7ed;
+  --kpi-orange-border: #fed7aa;
+  --kpi-orange-ink: #9a3412;
+  --kpi-orange-accent: #c2410c;
+
+  --kpi-red-bg: #fef2f2;
+  --kpi-red-border: #fecaca;
+  --kpi-red-ink: #991b1b;
+  --kpi-red-accent: #dc2626;
+
+  --kpi-cyan-bg: #ecfeff;
+  --kpi-cyan-border: #a5f3fc;
+  --kpi-cyan-ink: #155e75;
+  --kpi-cyan-accent: #0891b2;
+}

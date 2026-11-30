@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import html2canvas from "html2canvas";
 import EChartCard from "./components/EChartCard.jsx";
+import OverviewDashboard from "./components/OverviewDashboard.jsx";
 
 const PALETTE = ["#0d7a6f", "#1c6ea4", "#d97706", "#4f46e5", "#dc2626", "#059669"];
 const HEADER_LOGO = { height: 32, width: 63, gap: 12, titleSize: 22 };
@@ -37,25 +38,35 @@ export default function App() {
   const captureRef = useRef(null);
 
   useEffect(() => {
+    if (window.location.pathname.startsWith("/overview")) {
+      setMode("overview");
+      document.title = "Refugee Management Overview";
+      return;
+    }
     fetch("/config.json")
       .then((r) => (r.ok ? r.json() : { mode: "registry" }))
       .then((cfg) => {
-        const m = cfg.mode === "pbms" ? "pbms" : "registry";
+        const m = cfg.mode === "pbms" ? "pbms" : cfg.mode === "overview" ? "overview" : "registry";
         setMode(m);
-        document.title = m === "pbms" ? "PBMS Programme Dashboard" : "Refugee Registry Dashboard";
+        document.title =
+          m === "pbms"
+            ? "PBMS Programme Dashboard"
+            : m === "overview"
+              ? "Refugee Management Overview"
+              : "Refugee Registry Dashboard";
       })
       .catch(() => setMode("registry"));
   }, []);
 
   useEffect(() => {
-    if (!mode) return;
+    if (!mode || mode === "overview") return;
     fetchJson(`/api/${mode}/filters`)
       .then(setFiltersMeta)
       .catch((e) => setError(e.message));
   }, [mode]);
 
   useEffect(() => {
-    if (!mode) return;
+    if (!mode || mode === "overview") return;
     let cancelled = false;
     setLoading(true);
     setError("");
@@ -171,6 +182,7 @@ export default function App() {
   }, [data.kpis, mode]);
 
   if (!mode) return null;
+  if (mode === "overview") return <OverviewDashboard />;
 
   return (
     <div ref={captureRef}>

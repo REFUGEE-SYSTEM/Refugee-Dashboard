@@ -1,4 +1,6 @@
+import json
 import os
+import re
 import unittest
 from PIL import Image
 
@@ -43,6 +45,61 @@ class TestUiHeaderLogo(unittest.TestCase):
         self.assertIn("text-overflow: ellipsis", css)
         self.assertNotIn(".brand-logo", css)
         self.assertNotIn(".brand-badge", css)
+
+    def test_overview_banner_and_geojson_assets(self):
+        banner = os.path.join(ROOT, "ui", "public", "uganda-flag-banner.png")
+        self.assertTrue(os.path.isfile(banner), "uganda-flag-banner.png missing")
+        self.assertLess(os.path.getsize(banner), 60 * 1024)
+        with Image.open(banner) as im:
+            self.assertIn(im.mode, ("RGBA", "P"))
+            self.assertGreaterEqual(im.height, 192)
+            self.assertLess(im.convert("RGBA").getchannel("A").getextrema()[0], 255)
+
+        geo = os.path.join(ROOT, "ui", "public", "uganda-adm1.geojson")
+        self.assertTrue(os.path.isfile(geo), "uganda-adm1.geojson missing")
+        self.assertLess(os.path.getsize(geo), 300 * 1024)
+        with open(geo, encoding="utf-8") as f:
+            gj = json.load(f)
+        self.assertEqual(gj.get("type"), "FeatureCollection")
+        self.assertEqual(len(gj.get("features", [])), 137)
+
+    def test_overview_palette_variables_and_wcag_contrast(self):
+        palette_path = os.path.join(ROOT, "ui", "src", "styles", "palette.css")
+        with open(palette_path, encoding="utf-8") as f:
+            css = f.read()
+        vars_map = dict(re.findall(r"(--[a-z0-9-]+)\s*:\s*(#[0-9a-fA-F]{6})", css))
+        for required in (
+            "--blue-900", "--blue-800", "--blue-700", "--blue-600",
+            "--bg-page", "--bg-card", "--text-primary", "--text-muted",
+            "--kpi-blue-bg", "--kpi-blue-ink",
+            "--kpi-green-bg", "--kpi-green-ink",
+            "--kpi-purple-bg", "--kpi-purple-ink",
+            "--kpi-orange-bg", "--kpi-orange-ink",
+            "--kpi-red-bg", "--kpi-red-ink",
+            "--kpi-cyan-bg", "--kpi-cyan-ink",
+        ):
+            self.assertIn(required, vars_map)
+
+        def rel_lum(hex_c):
+            rgb = [int(hex_c[i:i + 2], 16) / 255.0 for i in (1, 3, 5)]
+            lin = [c / 12.92 if c <= 0.03928 else ((c + 0.055) / 1.055) ** 2.4 for c in rgb]
+            return 0.2126 * lin[0] + 0.7152 * lin[1] + 0.0722 * lin[2]
+
+        def ratio(c1, c2):
+            l1, l2 = sorted([rel_lum(c1), rel_lum(c2)], reverse=True)
+            return (l1 + 0.05) / (l2 + 0.05)
+
+        self.assertGreaterEqual(ratio("#ffffff", vars_map["--blue-900"]), 4.5)
+        self.assertGreaterEqual(ratio("#ffffff", vars_map["--blue-800"]), 4.5)
+        self.assertGreaterEqual(ratio("#ffffff", vars_map["--blue-700"]), 4.5)
+        self.assertGreaterEqual(ratio(vars_map["--text-primary"], vars_map["--bg-card"]), 4.5)
+        self.assertGreaterEqual(ratio(vars_map["--text-muted"], vars_map["--bg-card"]), 4.5)
+        for tone in ("blue", "green", "purple", "orange", "red", "cyan"):
+            self.assertGreaterEqual(
+                ratio(vars_map[f"--kpi-{tone}-ink"], vars_map[f"--kpi-{tone}-bg"]),
+                4.5,
+                f"KPI {tone} ink contrast < 4.5:1",
+            )
 
 
 if __name__ == "__main__":

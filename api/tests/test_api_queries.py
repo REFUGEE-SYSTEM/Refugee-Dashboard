@@ -12,6 +12,8 @@ from app.queries import (
     build_bgtask_where,
     build_pbms_list_where,
     build_registry_age_bands_sql,
+    build_registry_composition_sql,
+    build_registry_districts_sql,
     build_registry_grouped_sql,
     build_registry_kpi_sql,
     build_registry_trend_sql,
@@ -59,10 +61,19 @@ class TestApiQueries(unittest.TestCase):
         self.assertNotIn("APPROVED", pbms_sql)
 
     def test_min_cell_size_suppression(self):
-        self.assertEqual(suppress_count(3, 0), {"value": 3, "suppressed": False})
-        self.assertEqual(suppress_count(3, 5), {"value": None, "suppressed": True, "threshold": 5})
-        self.assertEqual(suppress_count(5, 5), {"value": 5, "suppressed": False})
-        self.assertEqual(suppress_count(0, 5), {"value": 0, "suppressed": False})
+        self.assertEqual(suppress_count(3, 0), {"value": 3, "suppressed": False, "small_group": True})
+        self.assertEqual(suppress_count(3, 5), {"value": None, "suppressed": True, "threshold": 5, "small_group": True})
+        self.assertEqual(suppress_count(5, 5), {"value": 5, "suppressed": False, "small_group": False})
+        self.assertEqual(suppress_count(0, 5), {"value": 0, "suppressed": False, "small_group": False})
+
+    def test_districts_and_composition_sql_parameterized(self):
+        f = RegistryFilters(legal_status="RECOGNISED_REFUGEE", district="Yumbe")
+        for builder in (build_registry_districts_sql, build_registry_composition_sql):
+            sql, params = builder(f)
+            self.assertEqual(params, ["RECOGNISED_REFUGEE", "Yumbe"])
+            self.assertNotIn("Yumbe", sql)
+            for pii in FORBIDDEN_PII_KEYS:
+                self.assertNotIn(pii, sql)
 
     def test_ttl_cache(self):
         c = TTLCache(ttl_seconds=60)

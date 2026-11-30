@@ -30,11 +30,11 @@ FORBIDDEN_PII_KEYS = frozenset(
 def suppress_count(value: Optional[int], min_cell_size: int) -> Dict[str, Any]:
     """Optionally suppress small non-zero aggregate counts (< min_cell_size)."""
     if value is None:
-        return {"value": 0, "suppressed": False}
+        return {"value": 0, "suppressed": False, "small_group": False}
     v = int(value)
     if min_cell_size > 0 and 0 < v < min_cell_size:
-        return {"value": None, "suppressed": True, "threshold": min_cell_size}
-    return {"value": v, "suppressed": False}
+        return {"value": None, "suppressed": True, "threshold": min_cell_size, "small_group": True}
+    return {"value": v, "suppressed": False, "small_group": 0 < v < 5}
 
 
 @dataclass(frozen=True)
@@ -45,6 +45,16 @@ class RegistryFilters:
     country_of_origin: Optional[str] = None
     has_household: Optional[str] = None  # "true" | "false" | None
     uasc_status: Optional[str] = None
+    district: Optional[str] = None
+
+
+DISTRICT_EXPR = (
+    "COALESCE("
+    "NULLIF(TRIM(geo_code_hierarchy_json->>'district'), ''), "
+    "NULLIF(TRIM(geo_code_hierarchy_json->>'adm1'), ''), "
+    "NULLIF(TRIM(geo_lowest_level_value_id), ''), "
+    "'')"
+)
 
 
 def build_registry_where(f: RegistryFilters) -> Tuple[str, List[Any]]:
@@ -68,6 +78,9 @@ def build_registry_where(f: RegistryFilters) -> Tuple[str, List[Any]]:
     if f.uasc_status:
         clauses.append("unaccompanied_separated_status = %s")
         params.append(f.uasc_status)
+    if f.district:
+        clauses.append(f"LOWER({DISTRICT_EXPR}) = LOWER(%s)")
+        params.append(f.district)
     return " AND ".join(clauses), params
 
 
@@ -146,6 +159,35 @@ def build_registry_trend_sql(f: RegistryFilters) -> Tuple[str, List[Any]]:
            SUM(daily_count) OVER (ORDER BY reg_date)::bigint AS cumulative_count
     FROM daily
     ORDER BY reg_date ASC
+    """.strip()
+    return sql, params
+
+
+def build_registry_districts_sql(f: RegistryFilters) -> Tuple[str, List[Any]]:
+    where, params = build_registry_where(f)
+    sql = f"""
+    SELECT COALESCE(NULLIF({DISTRICT_EXPR}, ''), 'UNSPECIFIED') AS district,
+           COUNT(*) AS cnt
+    FROM g2p_register_refugees
+    WHERE {where}
+    GROUP BY 1
+    ORDER BY cnt DESC, district ASC
+    """.strip()
+    return sql, params
+
+
+def build_registry_composition_sql(f: RegistryFilters) -> Tuple[str, List[Any]]:
+    where, params = build_registry_where(f)
+    sql = f"""
+    SELECT
+      COUNT(*) AS total_count,
+      COUNT(*) FILTER (WHERE has_household = true) AS in_household,
+      COUNT(*) FILTER (WHERE COALESCE(has_household, false) = false) AS individual_only,
+      COUNT(*) FILTER (WHERE unaccompanied_separated_status = 'UNACCOMPANIED') AS unaccompanied,
+      COUNT(*) FILTER (WHERE unaccompanied_separated_status = 'SEPARATED') AS separated,
+      COUNT(*) FILTER (WHERE has_serious_medical_condition = true) AS serious_medical
+    FROM g2p_register_refugees
+    WHERE {where}
     """.strip()
     return sql, params
 

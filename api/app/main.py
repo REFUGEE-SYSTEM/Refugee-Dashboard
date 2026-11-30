@@ -13,6 +13,8 @@ from .queries import (
     build_bgtask_where,
     build_pbms_list_where,
     build_registry_age_bands_sql,
+    build_registry_composition_sql,
+    build_registry_districts_sql,
     build_registry_grouped_sql,
     build_registry_kpi_sql,
     build_registry_trend_sql,
@@ -64,6 +66,7 @@ def _reg_filters(
     country_of_origin: Optional[str] = Query(None),
     has_household: Optional[str] = Query(None),
     uasc_status: Optional[str] = Query(None),
+    district: Optional[str] = Query(None),
 ) -> RegistryFilters:
     return RegistryFilters(
         record_status=record_status or None,
@@ -72,6 +75,7 @@ def _reg_filters(
         country_of_origin=country_of_origin or None,
         has_household=has_household or None,
         uasc_status=uasc_status or None,
+        district=district or None,
     )
 
 
@@ -225,6 +229,53 @@ def registry_trend(f: RegistryFilters = Depends(_reg_filters), settings: Setting
                 }
                 for r in rows
             ]
+        }
+
+    return cache.get_or_set(key, _load)
+
+
+@app.get("/api/registry/charts/districts")
+def registry_districts(f: RegistryFilters = Depends(_reg_filters), settings: Settings = Depends(get_settings)):
+    cache = _get_cache(settings)
+    key = f"reg:districts:{f}"
+
+    def _load():
+        sql, params = build_registry_districts_sql(f)
+        with _connect(settings.db_host, settings.registry_port, settings.registry_db, settings.ro_user, settings.ro_password) as conn:
+            rows = _fetchall(conn, sql, params)
+        m = settings.min_cell_size
+        matched_rows = [r for r in rows if r["district"] != "UNSPECIFIED"]
+        total_count = sum(int(r["cnt"]) for r in rows)
+        matched_count = sum(int(r["cnt"]) for r in matched_rows)
+        return {
+            "total_count": suppress_count(total_count, m),
+            "matched_count": suppress_count(matched_count, m),
+            "items": [
+                {"label": r["district"], "district": r["district"], **suppress_count(r["cnt"], m)}
+                for r in matched_rows
+            ],
+        }
+
+    return cache.get_or_set(key, _load)
+
+
+@app.get("/api/registry/charts/composition")
+def registry_composition(f: RegistryFilters = Depends(_reg_filters), settings: Settings = Depends(get_settings)):
+    cache = _get_cache(settings)
+    key = f"reg:composition:{f}"
+
+    def _load():
+        sql, params = build_registry_composition_sql(f)
+        with _connect(settings.db_host, settings.registry_port, settings.registry_db, settings.ro_user, settings.ro_password) as conn:
+            row = _fetchone(conn, sql, params)
+        m = settings.min_cell_size
+        return {
+            "total_count": suppress_count(row.get("total_count"), m),
+            "in_household": suppress_count(row.get("in_household"), m),
+            "individual_only": suppress_count(row.get("individual_only"), m),
+            "unaccompanied": suppress_count(row.get("unaccompanied"), m),
+            "separated": suppress_count(row.get("separated"), m),
+            "serious_medical": suppress_count(row.get("serious_medical"), m),
         }
 
     return cache.get_or_set(key, _load)
