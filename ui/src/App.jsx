@@ -175,7 +175,16 @@ export default function App() {
     <div ref={captureRef}>
       <header className="topbar">
         <div className="topbar-title-group">
-          <span className="brand-badge">{mode === "pbms" ? "PBMS" : "REGISTRY"}</span>
+          <img
+            src="/uganda-flag-ribbon.png"
+            alt="Uganda flag"
+            width={114}
+            height={38}
+            className="brand-logo"
+            onError={(e) => {
+              e.currentTarget.style.display = "none";
+            }}
+          />
           <h1>{title}</h1>
         </div>
         <div className="topbar-actions">

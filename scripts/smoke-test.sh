@@ -35,6 +35,13 @@ for pair in "Registry:${REG_PORT}:registry" "PBMS:${PBMS_PORT}:pbms"; do
   [[ "$code" == "200" ]] && pass "${name} UI / -> HTTP 200 (:${port})" || fail "${name} UI / -> HTTP ${code}"
   cfg="$(curl -s "http://127.0.0.1:${port}/config.json")"
   echo "$cfg" | grep -q "\"mode\":\"${expected_mode}\"" && pass "${name} UI config.json mode=${expected_mode}" || fail "${name} UI config.json unexpected: ${cfg}"
+  logo_meta="$(curl -s -o /dev/null -w '%{http_code}:%{content_type}:%{size_download}' "http://127.0.0.1:${port}/uganda-flag-ribbon.png")"
+  IFS=: read -r lcode ltype lsize <<< "$logo_meta"
+  if [[ "$lcode" == "200" && "$ltype" == image/png* && "${lsize:-0}" -gt 1000 && "${lsize:-0}" -lt 61440 ]]; then
+    pass "${name} UI /uganda-flag-ribbon.png -> HTTP 200 (${ltype}, ${lsize} bytes)"
+  else
+    fail "${name} UI /uganda-flag-ribbon.png unexpected: ${logo_meta}"
+  fi
 done
 
 # 3. Verify API /ping + all aggregate endpoints & zero PII keys

@@ -45,14 +45,12 @@ select:focus-visible {
   gap: 12px;
 }
 
-.brand-badge {
-  background: var(--accent);
-  color: #ffffff;
-  font-weight: 700;
-  font-size: 13px;
-  padding: 4px 10px;
-  border-radius: 6px;
-  letter-spacing: 0.03em;
+.brand-logo {
+  height: 38px;
+  width: auto;
+  display: block;
+  flex-shrink: 0;
+  object-fit: contain;
 }
 
 .topbar h1 {
@@ -294,6 +292,18 @@ select:focus-visible {
 }
 
 @media (max-width: 860px) {
+  .topbar {
+    padding: 10px 14px;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .brand-logo {
+    max-height: 28px;
+    height: 28px;
+  }
+  .topbar h1 {
+    font-size: 17px;
+  }
   .shell {
     grid-template-columns: 1fr;
   }

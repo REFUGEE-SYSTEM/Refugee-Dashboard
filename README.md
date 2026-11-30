@@ -12,3 +12,5 @@ Two standalone, read-only aggregate dashboards styled with a branded header, lef
 4. `./scripts/smoke-test.sh`
 
 See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), [docs/KNOWN_LIMITATIONS.md](docs/KNOWN_LIMITATIONS.md), [docs/LICENSES.md](docs/LICENSES.md), and [docs/VERSIONS.md](docs/VERSIONS.md).
+
+- Header branding uses `/uganda-flag-ribbon.png` (`360x120`, 30.5 KB, transparent RGBA PNG) on both dashboards; see [docs/ASSETS.md](docs/ASSETS.md).
