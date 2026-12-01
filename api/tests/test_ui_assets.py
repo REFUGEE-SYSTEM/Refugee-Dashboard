@@ -74,14 +74,14 @@ class TestUiHeaderLogo(unittest.TestCase):
         for required in (
             "--blue-900", "--blue-800", "--blue-700", "--blue-600",
             "--bg-page", "--bg-card", "--text-primary", "--text-muted",
-            "--cat-green", "--cat-orange", "--cat-purple", "--cat-magenta",
-            "--cat-gold", "--cat-red", "--cat-lime", "--cat-brown", "--cat-grey",
-            "--kpi-green-bg", "--kpi-green-ink",
-            "--kpi-lime-bg", "--kpi-lime-ink",
-            "--kpi-orange-bg", "--kpi-orange-ink",
-            "--kpi-purple-bg", "--kpi-purple-ink",
-            "--kpi-gold-bg", "--kpi-gold-ink",
-            "--kpi-magenta-bg", "--kpi-magenta-ink",
+            "--cat-emerald", "--cat-coral", "--cat-amber", "--cat-violet",
+            "--cat-rose", "--cat-sand", "--cat-olive", "--cat-crimson", "--cat-slate",
+            "--kpi-emerald-bg", "--kpi-emerald-ink",
+            "--kpi-olive-bg", "--kpi-olive-ink",
+            "--kpi-amber-bg", "--kpi-amber-ink",
+            "--kpi-violet-bg", "--kpi-violet-ink",
+            "--kpi-sand-bg", "--kpi-sand-ink",
+            "--kpi-rose-bg", "--kpi-rose-ink",
         ):
             self.assertIn(required, vars_map)
 
@@ -106,7 +106,7 @@ class TestUiHeaderLogo(unittest.TestCase):
         self.assertGreaterEqual(ratio("#ffffff", vars_map["--blue-700"]), 4.5)
         self.assertGreaterEqual(ratio(vars_map["--text-primary"], vars_map["--bg-card"]), 4.5)
         self.assertGreaterEqual(ratio(vars_map["--text-muted"], vars_map["--bg-card"]), 4.5)
-        for tone in ("green", "lime", "orange", "purple", "gold", "magenta"):
+        for tone in ("emerald", "olive", "amber", "violet", "sand", "rose"):
             self.assertGreaterEqual(
                 ratio(vars_map[f"--kpi-{tone}-ink"], vars_map[f"--kpi-{tone}-bg"]),
                 4.5,
@@ -118,7 +118,7 @@ class TestUiHeaderLogo(unittest.TestCase):
                 f"KPI {tone} accent contrast < 3:1",
             )
 
-    def test_dashboard_v3_names_sidebar_and_no_alerts(self):
+    def test_dashboard_v4_sidebar_filters_map_and_titles(self):
         with open(os.path.join(ROOT, "ui", "index.html"), encoding="utf-8") as f:
             idx_html = f.read()
         self.assertIn("<title>Registered Dashboard</title>", idx_html)
@@ -129,9 +129,22 @@ class TestUiHeaderLogo(unittest.TestCase):
             ov_jsx = f.read()
         self.assertIn("Registered Dashboard", ov_jsx)
         self.assertIn("Registry Uganda", ov_jsx)
-        self.assertIn(">\n            Dashboard\n", ov_jsx)
-        for removed in ("Refugee Management System", "RMS Uganda", "Alerts", "New registration", "PBMS dashboard", "Staff Portal", "Reports"):
+        self.assertIn("Registry insights, % of registered", ov_jsx)
+        self.assertIn("filters active", ov_jsx)
+        for fid in ("ov-legal", "ov-origin", "ov-gender", "ov-uasc", "ov-hh", "ov-rec"):
+            self.assertIn(fid, ov_jsx)
+        for removed in ("ov-filter-bar", ">Dashboard<", "Refugee Management System", "RMS Uganda", "Alerts", "Current Settlement"):
             self.assertNotIn(removed, ov_jsx)
+
+        with open(os.path.join(ROOT, "ui", "src", "components", "UgandaMapCard.jsx"), encoding="utf-8") as f:
+            map_jsx = f.read()
+        self.assertIn("Refugees by District", map_jsx)
+        self.assertIn("not mapped to a district", map_jsx)
+        self.assertNotIn("Current Settlement", map_jsx)
+
+        with open(os.path.join(ROOT, "ui", "src", "styles", "overview.css"), encoding="utf-8") as f:
+            ov_css = f.read()
+        self.assertIn("29%", ov_css)
 
     def test_single_page_overview_root_redirect_and_no_pbms_or_old_registry(self):
         with open(os.path.join(ROOT, "ui", "src", "App.jsx"), encoding="utf-8") as f:
@@ -150,7 +163,7 @@ class TestUiHeaderLogo(unittest.TestCase):
         for forbidden in ("/api/pbms", "People Entitled", "Programmes & Payments", "not affected by registry person filters"):
             self.assertNotIn(forbidden, ov_jsx)
 
-        self.assertIn("Dashboard", ov_jsx)
+        self.assertIn("Registered Dashboard", ov_jsx)
         for old_item in (">Home<", ">Registry<", "New registration", "PBMS dashboard", "Staff Portal", "Reports", "Coming soon", ">Individuals<", ">Programmes<", ">Payments<"):
             self.assertNotIn(old_item, ov_jsx)
 

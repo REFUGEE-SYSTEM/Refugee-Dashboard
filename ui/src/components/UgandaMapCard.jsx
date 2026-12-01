@@ -1,28 +1,25 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import * as echarts from "echarts";
+import { formatCodeLabel } from "../config/labels.js";
 
 let registeredUganda = false;
 
 export const HIGHLIGHTED_DISTRICTS = [
-  { name: "Isingiro", displayName: "Isingiro", color: "#EA580C" },
-  { name: "Adjumani", displayName: "Adjumani", color: "#7E22CE" },
-  { name: "Yumbe", displayName: "Yumbe", color: "#15803D" },
-  { name: "Madi Okollo", displayName: "Madi-Okollo", color: "#BE185D" },
-  { name: "Terego", displayName: "Terego", color: "#C27803" },
-  { name: "Kiryandongo", displayName: "Kiryandongo", color: "#991B1B" },
+  { name: "Isingiro", displayName: "Isingiro", color: "#D97706" },
+  { name: "Adjumani", displayName: "Adjumani", color: "#7C5CD6" },
+  { name: "Yumbe", displayName: "Yumbe", color: "#1F9D6B" },
+  { name: "Madi Okollo", displayName: "Madi-Okollo", color: "#D1457F" },
+  { name: "Terego", displayName: "Terego", color: "#B08B4F" },
+  { name: "Kiryandongo", displayName: "Kiryandongo", color: "#9E2A2B" },
 ];
+
+const OTHER_WITH_RECORDS_COLOR = "#A8A29E";
+const NO_RECORDS_COLOR = "#EEF0F2";
 
 function displayDistrictName(name) {
   if (!name) return "";
   return name.toLowerCase() === "madi okollo" ? "Madi-Okollo" : name;
 }
-
-const HIGHLIGHT_BY_KEY = Object.fromEntries(
-  HIGHLIGHTED_DISTRICTS.map((d) => [d.name.toLowerCase(), d])
-);
-
-const OTHER_WITH_RECORDS_COLOR = "#78716C";
-const NO_RECORDS_COLOR = "#F3F4F6";
 
 function formatDistrictCount(cell) {
   if (!cell) return "0";
@@ -71,6 +68,14 @@ export default function UgandaMapCard({
   const unmapped = districtsData?.unmapped || [];
   const matchedTotal = districtsData?.matched_count?.value ?? 0;
   const totalCount = districtsData?.total_count?.value ?? 0;
+  const notMappedCount = Math.max(0, totalCount - matchedTotal);
+
+  const unmappedTooltip = unmapped
+    .map((u) => {
+      const cnt = u.suppressed ? `<${u.threshold}` : (u.value > 0 && u.value < 5 ? "<5" : u.value);
+      return `${formatCodeLabel(u.label)}: ${cnt}`;
+    })
+    .join(", ");
 
   const byDistrictLower = useMemo(() => {
     const map = {};
@@ -87,7 +92,7 @@ export default function UgandaMapCard({
     const seriesData = [];
     const seen = new Set();
 
-    // Always include the 6 highlighted districts (coloured even when count = 0)
+    // Always include the 6 highlighted districts (coloured even when count = 0); no overlapping text on polygons
     HIGHLIGHTED_DISTRICTS.forEach((hd) => {
       const key = hd.name.toLowerCase();
       seen.add(key);
@@ -98,22 +103,13 @@ export default function UgandaMapCard({
         name: hd.name,
         value: cnt,
         rawText: it ? formatDistrictCount(it) : "0",
-        smallGroup: Boolean(it?.small_group),
         selected: isSelected,
         itemStyle: {
           areaColor: hd.color,
           borderColor: isSelected ? "#173456" : "#ffffff",
           borderWidth: isSelected ? 2.5 : 1.5,
         },
-        label: {
-          show: true,
-          formatter: () => hd.displayName,
-          color: "#111827",
-          fontSize: 10,
-          fontWeight: 700,
-          textBorderColor: "#ffffff",
-          textBorderWidth: 2.5,
-        },
+        label: { show: false },
       });
     });
 
@@ -129,13 +125,13 @@ export default function UgandaMapCard({
         name: it.district,
         value: cnt,
         rawText: formatDistrictCount(it),
-        smallGroup: Boolean(it.small_group),
         selected: isSelected,
         itemStyle: {
           areaColor: OTHER_WITH_RECORDS_COLOR,
           borderColor: isSelected ? "#173456" : "#ffffff",
           borderWidth: isSelected ? 2.5 : 1.5,
         },
+        label: { show: false },
       });
     });
 
@@ -161,11 +157,11 @@ export default function UgandaMapCard({
           layoutSize: "96%",
           selectedMode: "single",
           emphasis: {
-            label: { show: true, color: "#111827", fontWeight: 700, textBorderColor: "#ffffff", textBorderWidth: 2 },
+            label: { show: false },
             itemStyle: { areaColor: "#fcdc04", borderColor: "#173456", borderWidth: 1.5 },
           },
           select: {
-            label: { show: true, color: "#111827", fontWeight: 700, textBorderColor: "#ffffff", textBorderWidth: 2 },
+            label: { show: false },
             itemStyle: { borderColor: "#173456", borderWidth: 2.5 },
           },
           itemStyle: {
@@ -195,15 +191,10 @@ export default function UgandaMapCard({
   return (
     <section className="ov-card ov-map-panel" aria-label="Uganda Districts Map">
       <div className="ov-card-head">
-        <div>
-          <h3>Refugees by District (Current Settlement)</h3>
-          <div className="ov-map-sub">
-            {matchedTotal} mapped · {totalCount - matchedTotal} unmapped / unspecified
-            {unmapped.length > 0 && (
-              <span title={unmapped.map((u) => `${u.label}: ${u.value}`).join(", ")}>
-                {" "}({unmapped.map((u) => u.label).join(", ")})
-              </span>
-            )}
+        <div className="ov-map-title-wrap">
+          <h3>Refugees by District</h3>
+          <div className="ov-map-sub" title={unmappedTooltip || undefined}>
+            {matchedTotal} mapped · {notMappedCount} not mapped to a district
           </div>
         </div>
         {selectedDistrict && (
@@ -237,11 +228,11 @@ export default function UgandaMapCard({
                 </li>
               );
             })}
-            <li className="ov-map-leg-item ov-map-leg-sep">
+            <li className="ov-map-leg-item ov-map-leg-wide">
               <span className="ov-map-swatch" style={{ backgroundColor: OTHER_WITH_RECORDS_COLOR }} />
               <span className="ov-map-leg-name">Other districts with records</span>
             </li>
-            <li className="ov-map-leg-item">
+            <li className="ov-map-leg-item ov-map-leg-wide">
               <span className="ov-map-swatch ov-map-swatch--border" style={{ backgroundColor: NO_RECORDS_COLOR }} />
               <span className="ov-map-leg-name">No records</span>
             </li>

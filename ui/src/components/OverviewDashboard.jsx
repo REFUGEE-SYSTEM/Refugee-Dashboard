@@ -6,16 +6,26 @@ import { formatCodeLabel } from "../config/labels.js";
 import { UGANDA_SILHOUETTE_PATH } from "../config/ugandaSilhouette.js";
 
 export const CAT_PALETTE = [
-  "#15803D", // Green
-  "#EA580C", // Orange
-  "#7E22CE", // Purple
-  "#BE185D", // Magenta
-  "#C27803", // Gold
-  "#991B1B", // Red
-  "#4D7C0F", // Lime
-  "#92400E", // Brown
+  "#1F9D6B", // Emerald
+  "#DC4C3E", // Coral
+  "#D97706", // Amber
+  "#7C5CD6", // Violet
+  "#D1457F", // Rose
+  "#B08B4F", // Sand
+  "#6B7F2A", // Olive
+  "#9E2A2B", // Crimson
 ];
-export const NEUTRAL_GREY = "#6B7280";
+export const NEUTRAL_SLATE = "#64748B";
+const GRID_LINE = "#E5E7EB";
+const AXIS_TEXT = "#4A607A";
+
+const LEGAL_STATUS_COLORS = {
+  RECOGNISED_REFUGEE: "#1F9D6B",
+  ASYLUM_SEEKER_PENDING_INTERVIEW: "#D97706",
+  ASYLUM_SEEKER_LODGED: "#7C5CD6",
+  ASYLUM_SEEKER_PENDING_APPEAL: "#D1457F",
+  UNKNOWN: NEUTRAL_SLATE,
+};
 
 function fmtCell(cell) {
   if (!cell) return "0";
@@ -71,7 +81,7 @@ export default function OverviewDashboard() {
   const [error, setError] = useState("");
   const [data, setData] = useState({});
   const [asOf, setAsOf] = useState(() => formatTimeHHMM(new Date()));
-  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
   const captureRef = useRef(null);
 
   useEffect(() => {
@@ -129,6 +139,11 @@ export default function OverviewDashboard() {
       district: prev.district?.toLowerCase() === districtName.toLowerCase() ? "" : districtName,
     }));
   }, []);
+
+  const activeFilterCount = useMemo(
+    () => Object.values(filters).filter((v) => v !== undefined && v !== null && v !== "").length,
+    [filters]
+  );
 
   const handleBack = () => {
     if (window.history.length > 1) {
@@ -195,21 +210,21 @@ export default function OverviewDashboard() {
   const kpiCards = useMemo(
     () => [
       {
-        tone: "green",
+        tone: "emerald",
         label: "Total Registered",
         value: fmtCell(k.total_registered),
         sub: "All registry records",
         small: isSmallGroup(k.total_registered),
       },
       {
-        tone: "lime",
+        tone: "olive",
         label: "Active",
         value: fmtCell(k.active_count),
         sub: "Active status records",
         small: isSmallGroup(k.active_count),
       },
       {
-        tone: "orange",
+        tone: "amber",
         label: "Men",
         value: `${k.pct_male?.value ?? 0}%`,
         sub: `${fmtCell(k.male_count)} of ${fmtCell(k.total_registered)}`,
@@ -217,7 +232,7 @@ export default function OverviewDashboard() {
         title: genderRemainderTip,
       },
       {
-        tone: "purple",
+        tone: "violet",
         label: "Women",
         value: `${k.pct_female?.value ?? 0}%`,
         sub: `${fmtCell(k.female_count)} of ${fmtCell(k.total_registered)}`,
@@ -225,14 +240,14 @@ export default function OverviewDashboard() {
         title: genderRemainderTip,
       },
       {
-        tone: "gold",
+        tone: "sand",
         label: "Children (<18)",
         value: fmtCell(k.children_u18),
         sub: `${fmtPct(k.children_u18, totalReg)} of registered`,
         small: isSmallGroup(k.children_u18),
       },
       {
-        tone: "magenta",
+        tone: "rose",
         label: "Persons with Disability (WG)",
         value: fmtCell(k.wg_disabilities),
         sub: `${fmtPct(k.wg_disabilities, totalReg)} of registered`,
@@ -248,25 +263,26 @@ export default function OverviewDashboard() {
   const femalePct = genderTotal > 0 ? ((femaleCount / genderTotal) * 100).toFixed(1) : "0.0";
   const malePct = genderTotal > 0 ? ((maleCount / genderTotal) * 100).toFixed(1) : "0.0";
 
+  // Semantic consistency: Women = #7C5CD6 (Violet), Children = #B08B4F (Sand), Disability = #D1457F (Rose)
   const insightsData = [
-    { label: "Women", cell: k.female_count, color: CAT_PALETTE[3] },
-    { label: "Children (<18)", cell: k.children_u18, color: CAT_PALETTE[4] },
-    { label: "Youth (18–30)", cell: k.youth_18_30, color: CAT_PALETTE[1] },
-    { label: "Elderly (60+)", cell: k.elderly_60_plus, color: CAT_PALETTE[2] },
-    { label: "UASC", cell: k.uasc_count, color: CAT_PALETTE[5] },
-    { label: "Disability (WG)", cell: k.wg_disabilities, color: CAT_PALETTE[0] },
-    { label: "Serious Medical", cell: k.medical_count, color: CAT_PALETTE[6] },
+    { label: "Women", cell: k.female_count, color: "#7C5CD6" },
+    { label: "Children (<18)", cell: k.children_u18, color: "#B08B4F" },
+    { label: "Youth (18–30)", cell: k.youth_18_30, color: "#D97706" },
+    { label: "Elderly (60+)", cell: k.elderly_60_plus, color: "#6B7F2A" },
+    { label: "UASC", cell: k.uasc_count, color: "#DC4C3E" },
+    { label: "Disability (WG)", cell: k.wg_disabilities, color: "#D1457F" },
+    { label: "Serious Medical", cell: k.medical_count, color: "#9E2A2B" },
   ];
 
   const hhAnswerData = [
-    { name: "Yes", value: comp.hh_yes?.value ?? 0, itemStyle: { color: CAT_PALETTE[0] } },
-    { name: "No", value: comp.hh_no?.value ?? 0, itemStyle: { color: CAT_PALETTE[1] } },
-    { name: "Not answered", value: comp.hh_not_answered?.value ?? 0, itemStyle: { color: NEUTRAL_GREY } },
+    { name: "Yes", value: comp.hh_yes?.value ?? 0, itemStyle: { color: "#1F9D6B" } },
+    { name: "No", value: comp.hh_no?.value ?? 0, itemStyle: { color: "#DC4C3E" } },
+    { name: "Not answered", value: comp.hh_not_answered?.value ?? 0, itemStyle: { color: NEUTRAL_SLATE } },
   ].filter((d) => d.value > 0);
 
   return (
     <div className="ov-shell" ref={captureRef}>
-      <aside className={`ov-sidebar ${mobileMenuOpen ? "is-open" : ""}`} aria-label="Primary Navigation">
+      <aside className={`ov-sidebar ${mobileFiltersOpen ? "is-open" : ""}`} aria-label="Registry Filters Sidebar">
         <div className="ov-side-top">
           <div className="ov-side-brand">
             <img src="/uganda-flag.png" alt="Uganda flag mark" width="38" height="19" className="ov-side-flag" />
@@ -278,19 +294,38 @@ export default function OverviewDashboard() {
           <button
             type="button"
             className="ov-menu-toggle"
-            aria-expanded={mobileMenuOpen}
-            aria-controls="ov-primary-nav"
-            onClick={() => setMobileMenuOpen((v) => !v)}
+            aria-expanded={mobileFiltersOpen}
+            aria-controls="ov-sidebar-filters"
+            onClick={() => setMobileFiltersOpen((v) => !v)}
           >
-            {mobileMenuOpen ? "Close" : "Menu"}
+            {mobileFiltersOpen ? "Close" : `Filters (${activeFilterCount})`}
           </button>
         </div>
 
-        <nav id="ov-primary-nav" className="ov-nav">
-          <a className="ov-nav-item is-active" href="/" aria-current="page">
-            Dashboard
-          </a>
-        </nav>
+        <section id="ov-sidebar-filters" className="ov-side-filters" aria-label="Registry Filters">
+          <div className="ov-side-filters-head">
+            <h2 className="ov-side-filters-title">Filters</h2>
+            <span className="ov-active-chip">{activeFilterCount} filters active</span>
+          </div>
+
+          <div className="ov-side-filter-stack">
+            <OvSelect id="ov-legal" label="Legal status" value={filters.legal_status || ""} options={filtersMeta?.legal_status || []} onChange={(v) => setFilter("legal_status", v)} />
+            <OvSelect id="ov-origin" label="Country of origin" value={filters.country_of_origin || ""} options={filtersMeta?.country_of_origin || []} onChange={(v) => setFilter("country_of_origin", v)} />
+            <OvSelect id="ov-gender" label="Gender" value={filters.gender || ""} options={filtersMeta?.gender || []} onChange={(v) => setFilter("gender", v)} />
+            <OvSelect id="ov-uasc" label="UASC status" value={filters.uasc_status || ""} options={filtersMeta?.uasc_status || []} onChange={(v) => setFilter("uasc_status", v)} />
+            <OvSelect id="ov-hh" label="Part of household" value={filters.has_household || ""} options={filtersMeta?.has_household || []} onChange={(v) => setFilter("has_household", v)} />
+            <OvSelect id="ov-rec" label="Record status" value={filters.record_status || ""} options={filtersMeta?.record_status || []} onChange={(v) => setFilter("record_status", v)} />
+          </div>
+
+          <div className="ov-side-filter-actions">
+            <button type="button" className="ov-btn-side-clear" onClick={() => setFilters({})}>
+              Clear
+            </button>
+            <button type="button" className="ov-btn-primary" onClick={() => setRefreshTick((n) => n + 1)}>
+              Refresh
+            </button>
+          </div>
+        </section>
 
         <div className="ov-side-bottom">
           <div className="ov-side-card">
@@ -348,25 +383,6 @@ export default function OverviewDashboard() {
             </div>
           )}
 
-          <section className="ov-filter-bar" aria-label="Registry Filters">
-            <div className="ov-filter-grid">
-              <OvSelect id="ov-legal" label="Legal status" value={filters.legal_status || ""} options={filtersMeta?.legal_status || []} onChange={(v) => setFilter("legal_status", v)} />
-              <OvSelect id="ov-origin" label="Country of origin" value={filters.country_of_origin || ""} options={filtersMeta?.country_of_origin || []} onChange={(v) => setFilter("country_of_origin", v)} />
-              <OvSelect id="ov-gender" label="Gender" value={filters.gender || ""} options={filtersMeta?.gender || []} onChange={(v) => setFilter("gender", v)} />
-              <OvSelect id="ov-uasc" label="UASC status" value={filters.uasc_status || ""} options={filtersMeta?.uasc_status || []} onChange={(v) => setFilter("uasc_status", v)} />
-              <OvSelect id="ov-hh" label="Part of household" value={filters.has_household || ""} options={filtersMeta?.has_household || []} onChange={(v) => setFilter("has_household", v)} />
-              <OvSelect id="ov-rec" label="Record status" value={filters.record_status || ""} options={filtersMeta?.record_status || []} onChange={(v) => setFilter("record_status", v)} />
-            </div>
-            <div className="ov-filter-actions">
-              <button type="button" className="ov-btn-secondary" onClick={() => setFilters({})}>
-                Clear
-              </button>
-              <button type="button" className="ov-btn-primary" onClick={() => setRefreshTick((n) => n + 1)}>
-                Refresh
-              </button>
-            </div>
-          </section>
-
           <section className="ov-kpi-grid" aria-label="Key Performance Indicators">
             {kpiCards.map((c) => (
               <article className={`ov-kpi ov-kpi--${c.tone}`} key={c.label} title={c.title || undefined}>
@@ -387,27 +403,27 @@ export default function OverviewDashboard() {
               loading={loading}
               isEmpty={!legalItems.length}
               option={{
-                color: CAT_PALETTE,
                 tooltip: { trigger: "item", formatter: "{b}: {c} ({d}%)" },
                 legend: {
                   bottom: 0,
                   left: "center",
                   itemWidth: 10,
                   itemHeight: 10,
-                  textStyle: { fontSize: 11, color: "#173456" },
+                  itemGap: 10,
+                  textStyle: { fontSize: 12, color: "#173456" },
                 },
                 series: [
                   {
                     type: "pie",
-                    center: ["50%", "39%"],
-                    radius: ["36%", "62%"],
+                    center: ["50%", "36%"],
+                    radius: ["36%", "58%"],
                     label: { show: false },
                     labelLine: { show: false },
                     data: legalItems.map((i, idx) => ({
                       name: formatCodeLabel(i.label),
                       value: i.value ?? 0,
                       itemStyle: {
-                        color: i.label === "UNKNOWN" ? NEUTRAL_GREY : CAT_PALETTE[idx % CAT_PALETTE.length],
+                        color: LEGAL_STATUS_COLORS[i.label] || CAT_PALETTE[idx % CAT_PALETTE.length],
                       },
                     })),
                   },
@@ -420,32 +436,36 @@ export default function OverviewDashboard() {
               loading={loading}
               isEmpty={!ageItems.length}
               option={{
-                color: [CAT_PALETTE[1]],
+                color: ["#DC4C3E"],
                 tooltip: { trigger: "axis" },
-                grid: { left: 32, right: 10, top: 22, bottom: 24 },
+                grid: { left: 36, right: 12, top: 24, bottom: 26 },
                 xAxis: {
                   type: "category",
                   data: ageItems.map((i) => i.label),
-                  axisLabel: { interval: 0, fontSize: 10, color: "#173456" },
+                  axisLine: { lineStyle: { color: GRID_LINE } },
+                  axisTick: { show: false },
+                  axisLabel: { interval: 0, fontSize: 12, color: AXIS_TEXT },
                 },
                 yAxis: {
                   type: "value",
                   minInterval: 1,
-                  axisLabel: { fontSize: 11, color: "#4a607a" },
+                  splitLine: { lineStyle: { color: GRID_LINE } },
+                  axisLabel: { fontSize: 12, color: AXIS_TEXT },
                 },
                 series: [
                   {
                     type: "bar",
-                    barMaxWidth: 24,
+                    barMaxWidth: 22,
+                    itemStyle: { borderRadius: [4, 4, 0, 0] },
                     data: ageItems.map((i) => i.value ?? 0),
-                    label: { show: true, position: "top", color: "#173456", fontSize: 11, fontWeight: 700 },
+                    label: { show: true, position: "top", color: "#173456", fontSize: 12, fontWeight: 700 },
                   },
                 ],
               }}
             />
 
             <EChartCard
-              title="Registry Insights (% of Registered)"
+              title="Registry insights, % of registered"
               loading={loading}
               isEmpty={!totalReg}
               option={{
@@ -461,23 +481,27 @@ export default function OverviewDashboard() {
                     return `${p.name}: ${p.value}% (${cnt}${flag})`;
                   },
                 },
-                grid: { left: 96, right: 48, top: 6, bottom: 16 },
+                grid: { left: 102, right: 48, top: 8, bottom: 22 },
                 xAxis: {
                   type: "value",
                   max: 100,
                   interval: 50,
-                  axisLabel: { formatter: "{value}%", fontSize: 10, color: "#4a607a" },
+                  splitLine: { lineStyle: { color: GRID_LINE } },
+                  axisLabel: { formatter: "{value}%", fontSize: 12, color: AXIS_TEXT },
                 },
                 yAxis: {
                   type: "category",
                   inverse: true,
+                  axisLine: { show: false },
+                  axisTick: { show: false },
                   data: insightsData.map((r) => r.label),
-                  axisLabel: { fontSize: 11, color: "#173456" },
+                  axisLabel: { fontSize: 12, color: "#173456" },
                 },
                 series: [
                   {
                     type: "bar",
-                    barMaxWidth: 14,
+                    barMaxWidth: 16,
+                    itemStyle: { borderRadius: [0, 4, 4, 0] },
                     data: insightsData.map((r) => ({
                       value: pctNum(r.cell, totalReg),
                       itemStyle: { color: r.color },
@@ -486,7 +510,7 @@ export default function OverviewDashboard() {
                       show: true,
                       position: "right",
                       color: "#173456",
-                      fontSize: 11,
+                      fontSize: 12,
                       fontWeight: 700,
                       formatter: (p) => {
                         const row = insightsData[p.dataIndex];
@@ -498,7 +522,7 @@ export default function OverviewDashboard() {
               }}
             />
 
-            {/* Column 4, Rows 1-2: Big Uganda Map */}
+            {/* Column 4, Rows 1-2: 29% Wide Uganda Map */}
             <UgandaMapCard
               districtsData={data.districts}
               selectedDistrict={filters.district || ""}
@@ -525,15 +549,16 @@ export default function OverviewDashboard() {
                     legend: {
                       bottom: 0,
                       left: "center",
-                      itemWidth: 8,
-                      itemHeight: 8,
-                      textStyle: { fontSize: 10, color: "#173456" },
+                      itemWidth: 9,
+                      itemHeight: 9,
+                      itemGap: 8,
+                      textStyle: { fontSize: 12, color: "#173456" },
                     },
                     series: [
                       {
                         type: "pie",
-                        center: ["50%", "38%"],
-                        radius: ["36%", "62%"],
+                        center: ["50%", "36%"],
+                        radius: ["36%", "58%"],
                         label: { show: false },
                         data: hhAnswerData,
                       },
@@ -545,7 +570,7 @@ export default function OverviewDashboard() {
                   loading={loading}
                   isEmpty={!hhBuckets.length}
                   option={{
-                    color: [CAT_PALETTE[2]],
+                    color: ["#7C5CD6"],
                     tooltip: {
                       trigger: "axis",
                       formatter: (params) => {
@@ -555,27 +580,31 @@ export default function OverviewDashboard() {
                         return `Size ${p.name}: ${p.value}${isSmallGroup(b) ? " (<5)" : ""}`;
                       },
                     },
-                    grid: { left: 26, right: 6, top: 18, bottom: 20 },
+                    grid: { left: 28, right: 6, top: 20, bottom: 22 },
                     xAxis: {
                       type: "category",
+                      axisLine: { lineStyle: { color: GRID_LINE } },
+                      axisTick: { show: false },
                       data: hhBuckets.map((b) => b.label),
-                      axisLabel: { interval: 0, fontSize: 10, color: "#173456" },
+                      axisLabel: { interval: 0, fontSize: 12, color: AXIS_TEXT },
                     },
                     yAxis: {
                       type: "value",
                       minInterval: 1,
-                      axisLabel: { fontSize: 10, color: "#4a607a" },
+                      splitLine: { lineStyle: { color: GRID_LINE } },
+                      axisLabel: { fontSize: 12, color: AXIS_TEXT },
                     },
                     series: [
                       {
                         type: "bar",
                         barMaxWidth: 16,
+                        itemStyle: { borderRadius: [4, 4, 0, 0] },
                         data: hhBuckets.map((b) => b.value ?? 0),
                         label: {
                           show: true,
                           position: "top",
                           color: "#173456",
-                          fontSize: 10,
+                          fontSize: 12,
                           fontWeight: 700,
                           formatter: (p) => {
                             const b = hhBuckets[p.dataIndex];
@@ -595,27 +624,31 @@ export default function OverviewDashboard() {
               isEmpty={!countryItems.length}
               option={{
                 tooltip: { trigger: "axis" },
-                grid: { left: 92, right: 28, top: 8, bottom: 18 },
+                grid: { left: 96, right: 32, top: 8, bottom: 20 },
                 xAxis: {
                   type: "value",
                   minInterval: 1,
-                  axisLabel: { fontSize: 11, color: "#4a607a" },
+                  splitLine: { lineStyle: { color: GRID_LINE } },
+                  axisLabel: { fontSize: 12, color: AXIS_TEXT },
                 },
                 yAxis: {
                   type: "category",
                   inverse: true,
+                  axisLine: { show: false },
+                  axisTick: { show: false },
                   data: countryItems.map((i) => formatCodeLabel(i.label)),
-                  axisLabel: { fontSize: 11, color: "#173456" },
+                  axisLabel: { fontSize: 12, color: "#173456" },
                 },
                 series: [
                   {
                     type: "bar",
                     barMaxWidth: 16,
+                    itemStyle: { borderRadius: [0, 4, 4, 0] },
                     data: countryItems.map((i) => ({
                       value: i.value ?? 0,
-                      itemStyle: { color: i.label === "UNKNOWN" ? NEUTRAL_GREY : CAT_PALETTE[2] },
+                      itemStyle: { color: i.label === "UNKNOWN" ? NEUTRAL_SLATE : "#B08B4F" },
                     })),
-                    label: { show: true, position: "right", color: "#173456", fontSize: 11, fontWeight: 700 },
+                    label: { show: true, position: "right", color: "#173456", fontSize: 12, fontWeight: 700 },
                   },
                 ],
               }}

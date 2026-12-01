@@ -1,7 +1,7 @@
 # Refugee-Dashboard
 
 Two standalone, read-only aggregate dashboards:
-- **Registered Dashboard** (`http://127.0.0.1:8481/`, served by `dashboard-registry-ui`; `/overview` redirects 302 to `/`) — single-screen, registry-only analytics with 6 KPI cards, 7 panels (Legal Status, Age Distribution, Registry Insights, Household Composition, Country of Origin, Gender & Age Profile, and a 2-row Uganda Districts Map driven by `current_settlement` with confirmed settlement-to-district mappings in `api/app/location_mapping.py`), human-readable codelist labels, and non-blue chart/KPI palette.
+- **Registered Dashboard** (`http://127.0.0.1:8481/`, served by `dashboard-registry-ui`; `/overview` redirects 302 to `/`) — single-screen, registry-only analytics with sidebar filters, 6 KPI cards, 6 chart panels, and a 2-row Uganda Districts Map (`29%` width) with confirmed settlement-to-district mappings in `api/app/location_mapping.py`, human-readable codelist labels, and a muted non-blue chart/KPI palette.
 - **PBMS Programme Dashboard** (`http://127.0.0.1:8482/`) — programme, cycle, entitlement, and disbursement analytics.
 - **Aggregate API (FastAPI)** (`http://127.0.0.1:8480`)
 
