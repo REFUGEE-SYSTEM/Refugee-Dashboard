@@ -42,23 +42,23 @@ for pair in "Registry:${REG_PORT}:registry" "PBMS:${PBMS_PORT}:pbms"; do
   else
     fail "${name} UI /uganda-flag.png unexpected: ${logo_meta}"
   fi
-  old_meta="$(curl -s -o /dev/null -w '%{http_code}:%{content_type}' "http://127.0.0.1:${port}/uganda-flag-ribbon.png")"
+  old_meta="$(curl -s -o /dev/null -w '%{http_code}:%{content_type}' "http://127.0.0.1:${port}/uganda-flag-banner.png")"
   if [[ "$old_meta" == 200:image/* ]]; then
-    fail "${name} UI still serves old /uganda-flag-ribbon.png (${old_meta})"
+    fail "${name} UI still serves old /uganda-flag-banner.png (${old_meta})"
   else
-    pass "${name} UI old /uganda-flag-ribbon.png not served as image (${old_meta})"
+    pass "${name} UI old /uganda-flag-banner.png not served as image (${old_meta})"
   fi
 done
 
-# 2b. Verify /overview redirects (301/302) to /, banner PNG, and Uganda GeoJSON on Registry UI
+# 2b. Verify /overview redirects (301/302) to /, ribbon PNG, and Uganda GeoJSON on Registry UI
 ov_code="$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:${REG_PORT}/overview")"
 [[ "$ov_code" == "301" || "$ov_code" == "302" ]] && pass "Overview /overview -> HTTP ${ov_code} redirect to /" || fail "Overview /overview expected 301/302 redirect, got HTTP ${ov_code}"
-ov_banner="$(curl -s -o /dev/null -w '%{http_code}:%{content_type}:%{size_download}' "http://127.0.0.1:${REG_PORT}/uganda-flag-banner.png")"
+ov_banner="$(curl -s -o /dev/null -w '%{http_code}:%{content_type}:%{size_download}' "http://127.0.0.1:${REG_PORT}/uganda-flag-ribbon.png")"
 IFS=: read -r bcode btype bsize <<< "$ov_banner"
 if [[ "$bcode" == "200" && "$btype" == image/png* && "${bsize:-0}" -lt 61440 ]]; then
-  pass "Overview /uganda-flag-banner.png -> HTTP 200 (${btype}, ${bsize} bytes)"
+  pass "Overview /uganda-flag-ribbon.png -> HTTP 200 (${btype}, ${bsize} bytes)"
 else
-  fail "Overview /uganda-flag-banner.png unexpected: ${ov_banner}"
+  fail "Overview /uganda-flag-ribbon.png unexpected: ${ov_banner}"
 fi
 ov_geo="$(curl -s -o /dev/null -w '%{http_code}:%{content_type}:%{size_download}' "http://127.0.0.1:${REG_PORT}/uganda-districts.geojson")"
 IFS=: read -r gcode gtype gsize <<< "$ov_geo"

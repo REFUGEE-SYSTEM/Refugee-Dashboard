@@ -5,6 +5,7 @@ import unittest
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
 from app.cache import TTLCache
+from app.location_mapping import HIGHLIGHTED_DISTRICTS, load_geojson_districts, map_settlement_to_district
 from app.queries import (
     FORBIDDEN_PII_KEYS,
     PbmsFilters,
@@ -15,6 +16,7 @@ from app.queries import (
     build_registry_composition_sql,
     build_registry_districts_sql,
     build_registry_grouped_sql,
+    build_registry_hh_size_buckets_sql,
     build_registry_kpi_sql,
     suppress_count,
 )
@@ -56,8 +58,12 @@ class TestApiQueries(unittest.TestCase):
             self.assertIn(token, sql_age)
 
         sql_kpi, _ = build_registry_kpi_sql(RegistryFilters())
-        for token in ("youth_18_30", "elderly_60_plus", "asylum_awaiting", "active_count"):
+        for token in ("youth_18_30", "elderly_60_plus", "asylum_awaiting", "active_count", "pct_male", "pct_female", "gender_other_unknown"):
             self.assertIn(token, sql_kpi)
+
+        sql_hh, _ = build_registry_hh_size_buckets_sql(RegistryFilters())
+        self.assertIn("has_household = true", sql_hh)
+        self.assertIn("'6+'", sql_hh)
 
     def test_pbms_sql_builders_parameterized(self):
         f = PbmsFilters(
@@ -84,10 +90,28 @@ class TestApiQueries(unittest.TestCase):
         f = RegistryFilters(legal_status="RECOGNISED_REFUGEE", district="Yumbe")
         for builder in (build_registry_districts_sql, build_registry_composition_sql):
             sql, params = builder(f)
-            self.assertEqual(params, ["RECOGNISED_REFUGEE", "Yumbe"])
+            self.assertEqual(params, ["RECOGNISED_REFUGEE", ["YUMBE"]])
             self.assertNotIn("Yumbe", sql)
             for pii in FORBIDDEN_PII_KEYS:
                 self.assertNotIn(pii, sql)
+
+        f_adj = RegistryFilters(district="Adjumani")
+        _, params_adj = build_registry_districts_sql(f_adj)
+        self.assertEqual(params_adj, [["ADJUMANI", "PAGIRINYA", "NYUMANZI", "AYILO"]])
+
+    def test_location_mapping_and_highlighted_boundaries(self):
+        self.assertEqual(map_settlement_to_district("Pagirinya"), "Adjumani")
+        self.assertEqual(map_settlement_to_district("NYUMANZI"), "Adjumani")
+        self.assertEqual(map_settlement_to_district("ayilo"), "Adjumani")
+        self.assertEqual(map_settlement_to_district("MADI_OKOLLO"), "Madi Okollo")
+        self.assertEqual(map_settlement_to_district("Madi-Okollo"), "Madi Okollo")
+        self.assertEqual(map_settlement_to_district("KIRYANDONGO"), "Kiryandongo")
+        self.assertIsNone(map_settlement_to_district("NAKIVALE"))
+        self.assertIsNone(map_settlement_to_district("BIDI_BIDI"))
+
+        districts = load_geojson_districts()
+        for hd in HIGHLIGHTED_DISTRICTS:
+            self.assertIn(hd.upper(), districts, f"Missing boundary polygon for {hd}")
 
     def test_ttl_cache(self):
         c = TTLCache(ttl_seconds=60)

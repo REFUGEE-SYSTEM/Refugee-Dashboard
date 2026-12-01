@@ -37,11 +37,11 @@ export default function App() {
       .then((cfg) => {
         const m = cfg.mode === "pbms" ? "pbms" : "registry";
         setMode(m);
-        document.title = m === "pbms" ? "PBMS Programme Dashboard" : "Refugee Management System";
+        document.title = m === "pbms" ? "PBMS Programme Dashboard" : "Registered Dashboard";
       })
       .catch(() => {
         setMode("registry");
-        document.title = "Refugee Management System";
+        document.title = "Registered Dashboard";
       });
   }, []);
 

@@ -1,5 +1,5 @@
 :root {
-  /* Brand Royal Blue Scale (derived from Staff-Portal-Hub blue-theme: #123F83, #1764C0, #123D9B) */
+  /* Brand Royal Blue Scale (reserved strictly for sidebar, header & primary buttons) */
   --blue-900: #0f2f63;
   --blue-800: #123f83;
   --blue-700: #1764c0;
@@ -14,39 +14,60 @@
   --text-primary: #173456;
   --text-muted: #4a607a;
 
-  /* Uganda Flag Accents (used sparingly) */
+  /* Uganda Flag Accents */
   --ug-black: #000000;
   --ug-gold: #fcdc04;
   --ug-red: #d90000;
 
-  /* 6 KPI Tinted Card Tokens (large text >= 3:1, body/sub >= 4.5:1) */
-  --kpi-blue-bg: #eff6ff;
-  --kpi-blue-border: #bfdbfe;
-  --kpi-blue-ink: #123f83;
-  --kpi-blue-accent: #1764c0;
+  /* Non-Blue Categorical Palette (all >= 3:1 vs white; CVD-checked) */
+  --cat-green: #15803d;
+  --cat-orange: #ea580c;
+  --cat-purple: #7e22ce;
+  --cat-magenta: #be185d;
+  --cat-gold: #c27803;
+  --cat-red: #991b1b;
+  --cat-lime: #4d7c0f;
+  --cat-brown: #92400e;
+  --cat-grey: #6b7280;
 
-  --kpi-green-bg: #ecfdf5;
-  --kpi-green-border: #a7f3d0;
-  --kpi-green-ink: #065f46;
-  --kpi-green-accent: #059669;
+  /* Highlighted District Colours (pairwise CVD-distinct, >= 3:1 vs white) */
+  --dist-isingiro: #ea580c;
+  --dist-adjumani: #7e22ce;
+  --dist-yumbe: #15803d;
+  --dist-madi-okollo: #be185d;
+  --dist-terego: #c27803;
+  --dist-kiryandongo: #991b1b;
+  --dist-other: #78716c;
+  --dist-none: #f3f4f6;
 
-  --kpi-purple-bg: #f5f3ff;
-  --kpi-purple-border: #ddd6fe;
-  --kpi-purple-ink: #4c1d95;
-  --kpi-purple-accent: #6d28d9;
+  /* 6 Non-Blue KPI Tinted Card Tokens (accent >= 3:1, ink >= 4.5:1) */
+  --kpi-green-bg: #f0fdf4;
+  --kpi-green-border: #bbf7d0;
+  --kpi-green-ink: #14532d;
+  --kpi-green-accent: #15803d;
+
+  --kpi-lime-bg: #f7fee7;
+  --kpi-lime-border: #d9f99d;
+  --kpi-lime-ink: #365314;
+  --kpi-lime-accent: #4d7c0f;
 
   --kpi-orange-bg: #fff7ed;
   --kpi-orange-border: #fed7aa;
   --kpi-orange-ink: #9a3412;
-  --kpi-orange-accent: #c2410c;
+  --kpi-orange-accent: #ea580c;
 
-  --kpi-red-bg: #fef2f2;
-  --kpi-red-border: #fecaca;
-  --kpi-red-ink: #991b1b;
-  --kpi-red-accent: #dc2626;
+  --kpi-purple-bg: #faf5ff;
+  --kpi-purple-border: #e9d5ff;
+  --kpi-purple-ink: #581c87;
+  --kpi-purple-accent: #7e22ce;
 
-  --kpi-cyan-bg: #ecfeff;
-  --kpi-cyan-border: #a5f3fc;
-  --kpi-cyan-ink: #155e75;
-  --kpi-cyan-accent: #0891b2;
+  --kpi-gold-bg: #fefce8;
+  --kpi-gold-border: #fef08a;
+  --kpi-gold-ink: #713f12;
+  --kpi-gold-accent: #c27803;
+
+  --kpi-magenta-bg: #fdf2f8;
+  --kpi-magenta-border: #fbcfe8;
+  --kpi-magenta-ink: #831843;
+  --kpi-magenta-accent: #be185d;
 }

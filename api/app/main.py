@@ -7,6 +7,7 @@ from fastapi import Depends, FastAPI, Query
 
 from .cache import TTLCache
 from .config import Settings, get_settings
+from .location_mapping import map_settlement_to_district
 from .queries import (
     PbmsFilters,
     RegistryFilters,
@@ -16,6 +17,7 @@ from .queries import (
     build_registry_composition_sql,
     build_registry_districts_sql,
     build_registry_grouped_sql,
+    build_registry_hh_size_buckets_sql,
     build_registry_kpi_sql,
     suppress_count,
 )
@@ -141,8 +143,10 @@ def registry_kpis(
             "total_registered": suppress_count(row.get("total_registered"), m),
             "active_count": suppress_count(row.get("active_count"), m),
             "pct_female": {"value": float(row.get("pct_female") or 0.0), "suppressed": False},
+            "pct_male": {"value": float(row.get("pct_male") or 0.0), "suppressed": False},
             "female_count": suppress_count(row.get("female_count"), m),
             "male_count": suppress_count(row.get("male_count"), m),
+            "gender_other_unknown": suppress_count(row.get("gender_other_unknown"), m),
             "children_u18": suppress_count(row.get("children_u18"), m),
             "youth_18_30": suppress_count(row.get("youth_18_30"), m),
             "elderly_60_plus": suppress_count(row.get("elderly_60_plus"), m),
@@ -228,16 +232,29 @@ def registry_districts(f: RegistryFilters = Depends(_reg_filters), settings: Set
         with _connect(settings.db_host, settings.registry_port, settings.registry_db, settings.ro_user, settings.ro_password) as conn:
             rows = _fetchall(conn, sql, params)
         m = settings.min_cell_size
-        matched_rows = [r for r in rows if r["district"] != "UNSPECIFIED"]
         total_count = sum(int(r["cnt"]) for r in rows)
-        matched_count = sum(int(r["cnt"]) for r in matched_rows)
+        by_district: Dict[str, int] = {}
+        unmapped: List[Dict[str, Any]] = []
+        for r in rows:
+            raw_val = r["district"]
+            cnt = int(r["cnt"])
+            if raw_val == "UNSPECIFIED":
+                continue
+            mapped = map_settlement_to_district(raw_val)
+            if mapped:
+                by_district[mapped] = by_district.get(mapped, 0) + cnt
+            else:
+                unmapped.append({"label": raw_val, **suppress_count(cnt, m)})
+        matched_count = sum(by_district.values())
+        sorted_districts = sorted(by_district.items(), key=lambda x: (-x[1], x[0]))
         return {
             "total_count": suppress_count(total_count, m),
             "matched_count": suppress_count(matched_count, m),
             "items": [
-                {"label": r["district"], "district": r["district"], **suppress_count(r["cnt"], m)}
-                for r in matched_rows
+                {"label": d_name, "district": d_name, **suppress_count(cnt, m)}
+                for d_name, cnt in sorted_districts
             ],
+            "unmapped": unmapped,
         }
 
     return cache.get_or_set(key, _load)
@@ -250,9 +267,13 @@ def registry_composition(f: RegistryFilters = Depends(_reg_filters), settings: S
 
     def _load():
         sql, params = build_registry_composition_sql(f)
+        b_sql, b_params = build_registry_hh_size_buckets_sql(f)
         with _connect(settings.db_host, settings.registry_port, settings.registry_db, settings.ro_user, settings.ro_password) as conn:
             row = _fetchone(conn, sql, params)
+            bucket_rows = _fetchall(conn, b_sql, b_params)
         m = settings.min_cell_size
+        bucket_map = {r["bucket"]: int(r["cnt"]) for r in bucket_rows}
+        bucket_order = ["1", "2", "3", "4", "5", "6+"]
         return {
             "total_count": suppress_count(row.get("total_count"), m),
             "hh_yes": suppress_count(row.get("hh_yes"), m),
@@ -260,6 +281,10 @@ def registry_composition(f: RegistryFilters = Depends(_reg_filters), settings: S
             "hh_not_answered": suppress_count(row.get("hh_not_answered"), m),
             "avg_hh_size": float(row.get("avg_hh_size") or 0.0),
             "total_hh_people": suppress_count(row.get("total_hh_people"), m),
+            "hh_size_buckets": [
+                {"label": b, **suppress_count(bucket_map.get(b, 0), m)}
+                for b in bucket_order
+            ],
             "unaccompanied": suppress_count(row.get("unaccompanied"), m),
             "separated": suppress_count(row.get("separated"), m),
             "serious_medical": suppress_count(row.get("serious_medical"), m),

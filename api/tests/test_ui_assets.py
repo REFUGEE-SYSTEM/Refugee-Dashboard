@@ -10,9 +10,6 @@ ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 
 class TestUiHeaderLogo(unittest.TestCase):
     def test_uganda_flag_asset_exists_transparent_and_under_25kb(self):
-        old_asset = os.path.join(ROOT, "ui", "public", "uganda-flag-ribbon.png")
-        self.assertFalse(os.path.exists(old_asset), "old uganda-flag-ribbon.png should be removed")
-
         asset = os.path.join(ROOT, "ui", "public", "uganda-flag.png")
         self.assertTrue(os.path.isfile(asset), "uganda-flag.png missing")
         size = os.path.getsize(asset)
@@ -47,8 +44,11 @@ class TestUiHeaderLogo(unittest.TestCase):
         self.assertNotIn(".brand-badge", css)
 
     def test_overview_banner_and_geojson_assets(self):
-        banner = os.path.join(ROOT, "ui", "public", "uganda-flag-banner.png")
-        self.assertTrue(os.path.isfile(banner), "uganda-flag-banner.png missing")
+        old_banner = os.path.join(ROOT, "ui", "public", "uganda-flag-banner.png")
+        self.assertFalse(os.path.exists(old_banner), "old uganda-flag-banner.png should be removed")
+
+        banner = os.path.join(ROOT, "ui", "public", "uganda-flag-ribbon.png")
+        self.assertTrue(os.path.isfile(banner), "uganda-flag-ribbon.png missing")
         self.assertLess(os.path.getsize(banner), 60 * 1024)
         with Image.open(banner) as im:
             self.assertIn(im.mode, ("RGBA", "P"))
@@ -62,6 +62,9 @@ class TestUiHeaderLogo(unittest.TestCase):
             gj = json.load(f)
         self.assertEqual(gj.get("type"), "FeatureCollection")
         self.assertEqual(len(gj.get("features", [])), 137)
+        names = {(ft.get("properties") or {}).get("name") for ft in gj.get("features", [])}
+        for hd in ("Isingiro", "Adjumani", "Yumbe", "Madi Okollo", "Terego", "Kiryandongo"):
+            self.assertIn(hd, names, f"Highlighted district {hd} missing in geojson")
 
     def test_overview_palette_variables_and_wcag_contrast(self):
         palette_path = os.path.join(ROOT, "ui", "src", "styles", "palette.css")
@@ -71,14 +74,23 @@ class TestUiHeaderLogo(unittest.TestCase):
         for required in (
             "--blue-900", "--blue-800", "--blue-700", "--blue-600",
             "--bg-page", "--bg-card", "--text-primary", "--text-muted",
-            "--kpi-blue-bg", "--kpi-blue-ink",
+            "--cat-green", "--cat-orange", "--cat-purple", "--cat-magenta",
+            "--cat-gold", "--cat-red", "--cat-lime", "--cat-brown", "--cat-grey",
             "--kpi-green-bg", "--kpi-green-ink",
-            "--kpi-purple-bg", "--kpi-purple-ink",
+            "--kpi-lime-bg", "--kpi-lime-ink",
             "--kpi-orange-bg", "--kpi-orange-ink",
-            "--kpi-red-bg", "--kpi-red-ink",
-            "--kpi-cyan-bg", "--kpi-cyan-ink",
+            "--kpi-purple-bg", "--kpi-purple-ink",
+            "--kpi-gold-bg", "--kpi-gold-ink",
+            "--kpi-magenta-bg", "--kpi-magenta-ink",
         ):
             self.assertIn(required, vars_map)
+
+        # Six district colours must be pairwise distinct and non-blue
+        dist_colors = [
+            vars_map[f"--dist-{k}"]
+            for k in ("isingiro", "adjumani", "yumbe", "madi-okollo", "terego", "kiryandongo")
+        ]
+        self.assertEqual(len(set(dist_colors)), 6)
 
         def rel_lum(hex_c):
             rgb = [int(hex_c[i:i + 2], 16) / 255.0 for i in (1, 3, 5)]
@@ -94,12 +106,32 @@ class TestUiHeaderLogo(unittest.TestCase):
         self.assertGreaterEqual(ratio("#ffffff", vars_map["--blue-700"]), 4.5)
         self.assertGreaterEqual(ratio(vars_map["--text-primary"], vars_map["--bg-card"]), 4.5)
         self.assertGreaterEqual(ratio(vars_map["--text-muted"], vars_map["--bg-card"]), 4.5)
-        for tone in ("blue", "green", "purple", "orange", "red", "cyan"):
+        for tone in ("green", "lime", "orange", "purple", "gold", "magenta"):
             self.assertGreaterEqual(
                 ratio(vars_map[f"--kpi-{tone}-ink"], vars_map[f"--kpi-{tone}-bg"]),
                 4.5,
                 f"KPI {tone} ink contrast < 4.5:1",
             )
+            self.assertGreaterEqual(
+                ratio(vars_map[f"--kpi-{tone}-accent"], "#ffffff"),
+                3.0,
+                f"KPI {tone} accent contrast < 3:1",
+            )
+
+    def test_dashboard_v3_names_sidebar_and_no_alerts(self):
+        with open(os.path.join(ROOT, "ui", "index.html"), encoding="utf-8") as f:
+            idx_html = f.read()
+        self.assertIn("<title>Registered Dashboard</title>", idx_html)
+
+        self.assertFalse(os.path.exists(os.path.join(ROOT, "ui", "src", "config", "nav.js")))
+
+        with open(os.path.join(ROOT, "ui", "src", "components", "OverviewDashboard.jsx"), encoding="utf-8") as f:
+            ov_jsx = f.read()
+        self.assertIn("Registered Dashboard", ov_jsx)
+        self.assertIn("Registry Uganda", ov_jsx)
+        self.assertIn(">\n            Dashboard\n", ov_jsx)
+        for removed in ("Refugee Management System", "RMS Uganda", "Alerts", "New registration", "PBMS dashboard", "Staff Portal", "Reports"):
+            self.assertNotIn(removed, ov_jsx)
 
     def test_single_page_overview_root_redirect_and_no_pbms_or_old_registry(self):
         with open(os.path.join(ROOT, "ui", "src", "App.jsx"), encoding="utf-8") as f:
@@ -118,9 +150,8 @@ class TestUiHeaderLogo(unittest.TestCase):
         for forbidden in ("/api/pbms", "People Entitled", "Programmes & Payments", "not affected by registry person filters"):
             self.assertNotIn(forbidden, ov_jsx)
 
-        for item in ("Home", "Registry", "New registration", "PBMS dashboard", "Staff Portal", "Reports", "Coming soon", 'rel="noopener"'):
-            self.assertIn(item, ov_jsx)
-        for old_item in ('>Individuals<', '>Programmes<', '>Payments<'):
+        self.assertIn("Dashboard", ov_jsx)
+        for old_item in (">Home<", ">Registry<", "New registration", "PBMS dashboard", "Staff Portal", "Reports", "Coming soon", ">Individuals<", ">Programmes<", ">Payments<"):
             self.assertNotIn(old_item, ov_jsx)
 
     def test_label_map_covers_all_registry_codelists(self):

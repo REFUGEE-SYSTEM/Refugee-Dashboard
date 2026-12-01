@@ -4,9 +4,9 @@
   - Source: user-provided image (`Pasted_image__2_-removebg-preview.png`); licence to be confirmed by the project owner.
   - Processing: cropped to non-transparent bounding box + 2 px padding (`689x147`), cropped to the left waving crane panel (`42%` width, `289x147`), resized with Pillow `LANCZOS` to `126x64` (`2x` for `32px` display height), and given a subtle 1 px `30%`-opacity white outer edge so the black stripe separates cleanly from the `#0b3948` header background (WCAG contrast of the raw black stripe against `#0b3948` was `1.50:1`).
 
-- `ui/public/uganda-flag-banner.png` (`677x220` @2x retina for `~110px` header, `11,503` bytes; transparent RGBA PNG):
-  - Source: user-provided image (`Glossy Uganda Flag Ribbon Swoosh.png`, `2172x724`, matching the Staff-Portal-Hub banner ribbon); licence to be confirmed by the project owner.
-  - Processing: cropped to non-transparent bounding box, resized with Pillow `LANCZOS` to `677x220` and quantized/optimized to `11.2 KB` (`< 60 KB`).
+- `ui/public/uganda-flag-ribbon.png` (`654x192` @2x retina for `~96px` header, `10,039` bytes / `9.8 KB`; transparent RGBA/palette PNG):
+  - Source: user-provided image (`Glossy Wavy Uganda Flag Ribbon.png`, `2172x724`, RGBA, bbox `(13, 19, 2142, 644)`, untracked in `.gitignore`); licence to be confirmed by the project owner.
+  - Processing: cropped to non-transparent bounding box, resized with Pillow `LANCZOS` to `654x192`, and quantized/optimized with Pillow to `9.8 KB` (`< 60 KB`).
 
 - `ui/public/uganda-districts.geojson` (`146,329` bytes / `142.9 KB`, `137` Uganda districts):
   - Source: geoBoundaries gbOpen `UGA` `ADM3` (note: in geoBoundaries UGA, `ADM1` = 4 regions, `ADM2` = 151 counties, **`ADM3` = 137 districts**).

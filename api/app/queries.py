@@ -2,6 +2,9 @@ from dataclasses import dataclass
 from typing import Any, Dict, List, Optional, Tuple
 
 
+from .location_mapping import district_filter_keys
+
+
 FORBIDDEN_PII_KEYS = frozenset(
     {
         "given_name",
@@ -48,13 +51,8 @@ class RegistryFilters:
     district: Optional[str] = None
 
 
-DISTRICT_EXPR = (
-    "COALESCE("
-    "NULLIF(TRIM(geo_code_hierarchy_json->>'district'), ''), "
-    "NULLIF(TRIM(geo_code_hierarchy_json->>'adm1'), ''), "
-    "NULLIF(TRIM(geo_lowest_level_value_id), ''), "
-    "'')"
-)
+DISTRICT_EXPR = "NULLIF(TRIM(current_settlement), '')"
+NORMALIZED_SETTLEMENT_SQL = "REGEXP_REPLACE(UPPER(TRIM(COALESCE(current_settlement, ''))), '[\\s_-]+', ' ', 'g')"
 
 
 def build_registry_where(f: RegistryFilters) -> Tuple[str, List[Any]]:
@@ -82,8 +80,9 @@ def build_registry_where(f: RegistryFilters) -> Tuple[str, List[Any]]:
         clauses.append("unaccompanied_separated_status = %s")
         params.append(f.uasc_status)
     if f.district:
-        clauses.append(f"LOWER({DISTRICT_EXPR}) = LOWER(%s)")
-        params.append(f.district)
+        keys = district_filter_keys(f.district)
+        clauses.append(f"{NORMALIZED_SETTLEMENT_SQL} = ANY(%s)")
+        params.append(keys)
     return " AND ".join(clauses), params
 
 
@@ -95,7 +94,9 @@ def build_registry_kpi_sql(f: RegistryFilters) -> Tuple[str, List[Any]]:
       COUNT(*) FILTER (WHERE record_status = 'ACTIVE') AS active_count,
       COUNT(*) FILTER (WHERE gender = 'FEMALE') AS female_count,
       COUNT(*) FILTER (WHERE gender = 'MALE') AS male_count,
+      COUNT(*) FILTER (WHERE COALESCE(gender, '') NOT IN ('MALE', 'FEMALE')) AS gender_other_unknown,
       ROUND(100.0 * COUNT(*) FILTER (WHERE gender = 'FEMALE') / NULLIF(COUNT(*), 0), 1) AS pct_female,
+      ROUND(100.0 * COUNT(*) FILTER (WHERE gender = 'MALE') / NULLIF(COUNT(*), 0), 1) AS pct_male,
       COUNT(*) FILTER (WHERE birth_date IS NOT NULL AND AGE(CURRENT_DATE, birth_date) < INTERVAL '18 years') AS children_u18,
       COUNT(*) FILTER (
         WHERE birth_date IS NOT NULL
@@ -192,6 +193,26 @@ def build_registry_composition_sql(f: RegistryFilters) -> Tuple[str, List[Any]]:
       ) AS asylum_awaiting
     FROM g2p_register_refugees
     WHERE {where}
+    """.strip()
+    return sql, params
+
+
+def build_registry_hh_size_buckets_sql(f: RegistryFilters) -> Tuple[str, List[Any]]:
+    where, params = build_registry_where(f)
+    sql = f"""
+    SELECT
+      CASE
+        WHEN household_size <= 1 THEN '1'
+        WHEN household_size = 2 THEN '2'
+        WHEN household_size = 3 THEN '3'
+        WHEN household_size = 4 THEN '4'
+        WHEN household_size = 5 THEN '5'
+        ELSE '6+'
+      END AS bucket,
+      COUNT(*) AS cnt
+    FROM g2p_register_refugees
+    WHERE {where} AND has_household = true AND household_size IS NOT NULL
+    GROUP BY 1
     """.strip()
     return sql, params
 
