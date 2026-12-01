@@ -31,20 +31,19 @@ Branch: `feature/dashboard-v3` (branched from `feature/overview-single-page` at 
    - Categorical palette: Green `#15803D` (`5.02:1`), Orange `#EA580C` (`3.56:1`), Purple `#7E22CE` (`6.98:1`), Magenta `#BE185D` (`6.04:1`), Gold `#C27803` (`3.51:1`), Red `#991B1B` (`8.31:1`), Lime `#4D7C0F` (`4.99:1`), Brown `#92400E` (`7.09:1`), Grey `#6B7280` (`4.83:1`).
    - Simulated CVD min pairwise distance among the 6 districts: `0.111` (deuteranopia), `0.136` (protanopia).
 8. **Map from `current_settlement`**:
-   - Read-only `dashboard_ro` has `SELECT` on `g2p_register_refugees.current_settlement` (`text`) and `current_region` (`text`).
-   - Add `api/app/location_mapping.py` (normalizes district names + `Pagirinya`, `Nyumanzi`, `Ayilo` → `Adjumani`; `Madi-Okollo` / `MADI_OKOLLO` → `Madi Okollo`).
+   - Read-only `dashboard_ro` has `SELECT` on `g2p_register_refugees.current_settlement` (`text`) and `current_region` (`text`) (no `SELECT` on `ref_settlement_location` or `refugee_master_data_db.g2p_attribute_values`; Master Data `REFUGEE_SETTLEMENT.parent_value_id` stores region rather than district).
+   - Add `api/app/location_mapping.py` (normalizes district names + confirmed settlement mappings: `NAKIVALE` → `Isingiro`, `BIDI_BIDI` → `Yumbe`, `RHINO_CAMP` → `Madi Okollo` [displayed as `Madi-Okollo`], `Pagirinya` / `Nyumanzi` / `Ayilo` → `Adjumani`; `ARUA_CITY` stays unmapped).
    - `/api/registry/charts/districts` returns `items` (matched districts), `unmapped` (settlement values with no district match + counts), `total_count`, `matched_count`.
 9. **Highlighted Districts**:
-   - Six highlighted districts: `Isingiro` (`#EA580C`), `Adjumani` (`#7E22CE`), `Yumbe` (`#15803D`), `Madi Okollo` (`#BE185D`), `Terego` (`#C27803`), `Kiryandongo` (`#991B1B`).
+   - Six highlighted districts: `Isingiro` (`#EA580C`), `Adjumani` (`#7E22CE`), `Yumbe` (`#15803D`), `Madi-Okollo` (`#BE185D`, GeoJSON `"Madi Okollo"`), `Terego` (`#C27803`), `Kiryandongo` (`#991B1B`).
    - Boundary check on `ui/public/uganda-districts.geojson` (`UGA-ADM3-73843447`, Nov 02, 2026, `137` features): all 6 polygons exist (`Isingiro`, `Adjumani`, `Yumbe`, `Madi Okollo`, `Terego`, `Kiryandongo`; `Obongi` and `Kikuube` also present).
 
 ## 2. Live Registry Location Data (Read-Only `dashboard_ro`)
 
 - Columns on `g2p_register_refugees`: `current_region` (`text`), `current_settlement` (`text`).
 - Records with `current_settlement`: `96` of `101` (`5` NULL).
-- Distinct stored values:
-  - District matches (`51` records): `ADJUMANI` (`15`), `KIRYANDONGO` (`11`), `KAMPALA` (`3`), `JINJA` (`2`), `MBALE` (`2`), `WAKISO` (`2`), `BUDUDA` (`1`), `HOIMA` (`1`), `KYEGEGWA` (`1`), `MUKONO` (`1`), `OBONGI` (`1`), `SOROTI` (`1`).
-  - Unmapped non-district values (`45` records, not mapped from memory per rule): `NAKIVALE` (`22`), `BIDI_BIDI` (`19`), `RHINO_CAMP` (`13`), `ARUA_CITY` (`1`). (Note: `ADJUMANI`+`KIRYANDONGO`+districts = `41`, plus `5` NULL = `101` total).
+- Mapped district totals after `location_mapping.py`: `Isingiro` `22` (`NAKIVALE`), `Yumbe` `19` (`BIDI_BIDI`), `Adjumani` `15` (`ADJUMANI`), `Madi-Okollo` `13` (`RHINO_CAMP`), `Kiryandongo` `11` (`KIRYANDONGO`), `Terego` `0`, plus `Kampala` `3`, `Jinja` `2`, `Mbale` `2`, `Wakiso` `2`, `Bududa` `1`, `Hoima` `1`, `Kyegegwa` `1`, `Mukono` `1`, `Obongi` `1`, `Soroti` `1`.
+- Unmapped value: `ARUA_CITY` (`1`). (`95` mapped + `1` unmapped + `5` NULL = `101` total).
 
 ## 3. Live DB vs Expected Values
 

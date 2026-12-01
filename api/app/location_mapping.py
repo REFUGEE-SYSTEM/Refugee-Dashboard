@@ -14,11 +14,16 @@ import re
 from functools import lru_cache
 from typing import Dict, List, Optional, Tuple
 
-# Explicit settlement-to-district mappings provided by project owner
+# Approved settlement-to-district mappings (confirmed by project owner;
+# Master Data REFUGEE_SETTLEMENT only stores region in parent_value_id).
+# GeoJSON spells Madi-Okollo as "Madi Okollo".
 SETTLEMENT_TO_DISTRICT: Dict[str, str] = {
     "PAGIRINYA": "Adjumani",
     "NYUMANZI": "Adjumani",
     "AYILO": "Adjumani",
+    "NAKIVALE": "Isingiro",
+    "BIDI BIDI": "Yumbe",
+    "RHINO CAMP": "Madi Okollo",
 }
 
 HIGHLIGHTED_DISTRICTS: Tuple[str, ...] = (

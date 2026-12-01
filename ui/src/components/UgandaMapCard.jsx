@@ -4,13 +4,18 @@ import * as echarts from "echarts";
 let registeredUganda = false;
 
 export const HIGHLIGHTED_DISTRICTS = [
-  { name: "Isingiro", color: "#EA580C" },
-  { name: "Adjumani", color: "#7E22CE" },
-  { name: "Yumbe", color: "#15803D" },
-  { name: "Madi Okollo", color: "#BE185D" },
-  { name: "Terego", color: "#C27803" },
-  { name: "Kiryandongo", color: "#991B1B" },
+  { name: "Isingiro", displayName: "Isingiro", color: "#EA580C" },
+  { name: "Adjumani", displayName: "Adjumani", color: "#7E22CE" },
+  { name: "Yumbe", displayName: "Yumbe", color: "#15803D" },
+  { name: "Madi Okollo", displayName: "Madi-Okollo", color: "#BE185D" },
+  { name: "Terego", displayName: "Terego", color: "#C27803" },
+  { name: "Kiryandongo", displayName: "Kiryandongo", color: "#991B1B" },
 ];
+
+function displayDistrictName(name) {
+  if (!name) return "";
+  return name.toLowerCase() === "madi okollo" ? "Madi-Okollo" : name;
+}
 
 const HIGHLIGHT_BY_KEY = Object.fromEntries(
   HIGHLIGHTED_DISTRICTS.map((d) => [d.name.toLowerCase(), d])
@@ -102,7 +107,7 @@ export default function UgandaMapCard({
         },
         label: {
           show: true,
-          formatter: "{b}",
+          formatter: () => hd.displayName,
           color: "#111827",
           fontSize: 10,
           fontWeight: 700,
@@ -138,11 +143,12 @@ export default function UgandaMapCard({
       tooltip: {
         trigger: "item",
         formatter: (params) => {
+          const label = displayDistrictName(params.name);
           const d = params.data;
           if (!d || d.value === undefined || Number.isNaN(d.value) || d.value === 0) {
-            return `${params.name}: 0`;
+            return `${label}: 0`;
           }
-          return `${params.name}: ${d.rawText ?? d.value}`;
+          return `${label}: ${d.rawText ?? d.value}`;
         },
       },
       series: [
@@ -205,9 +211,9 @@ export default function UgandaMapCard({
             type="button"
             className="ov-chip-clear"
             onClick={() => onSelectDistrict("")}
-            aria-label={`Clear district filter ${selectedDistrict}`}
+            aria-label={`Clear district filter ${displayDistrictName(selectedDistrict)}`}
           >
-            District: {selectedDistrict} ✕
+            District: {displayDistrictName(selectedDistrict)} ✕
           </button>
         )}
       </div>
@@ -226,7 +232,7 @@ export default function UgandaMapCard({
               return (
                 <li key={hd.name} className="ov-map-leg-item">
                   <span className="ov-map-swatch" style={{ backgroundColor: hd.color }} />
-                  <span className="ov-map-leg-name">{hd.name}</span>
+                  <span className="ov-map-leg-name">{hd.displayName}</span>
                   <strong className="ov-map-leg-cnt">{txt}</strong>
                 </li>
               );
