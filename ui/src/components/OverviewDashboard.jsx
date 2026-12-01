@@ -412,7 +412,7 @@ export default function OverviewDashboard() {
                 xAxis: {
                   type: "category",
                   data: ageItems.map((i) => i.label),
-                  axisLabel: { fontSize: 12, color: "#173456" },
+                  axisLabel: { interval: 0, fontSize: 12, color: "#173456" },
                 },
                 yAxis: {
                   type: "value",
