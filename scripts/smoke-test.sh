@@ -50,9 +50,9 @@ for pair in "Registry:${REG_PORT}:registry" "PBMS:${PBMS_PORT}:pbms"; do
   fi
 done
 
-# 2b. Verify /overview page, banner PNG, and Uganda GeoJSON on Registry UI
+# 2b. Verify /overview redirects (301/302) to /, banner PNG, and Uganda GeoJSON on Registry UI
 ov_code="$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:${REG_PORT}/overview")"
-[[ "$ov_code" == "200" ]] && pass "Overview UI /overview -> HTTP 200 (:${REG_PORT})" || fail "Overview UI /overview -> HTTP ${ov_code}"
+[[ "$ov_code" == "301" || "$ov_code" == "302" ]] && pass "Overview /overview -> HTTP ${ov_code} redirect to /" || fail "Overview /overview expected 301/302 redirect, got HTTP ${ov_code}"
 ov_banner="$(curl -s -o /dev/null -w '%{http_code}:%{content_type}:%{size_download}' "http://127.0.0.1:${REG_PORT}/uganda-flag-banner.png")"
 IFS=: read -r bcode btype bsize <<< "$ov_banner"
 if [[ "$bcode" == "200" && "$btype" == image/png* && "${bsize:-0}" -lt 61440 ]]; then
@@ -99,7 +99,6 @@ endpoints = [
     "/api/registry/charts/age-bands",
     "/api/registry/charts/gender",
     "/api/registry/charts/top-countries",
-    "/api/registry/charts/trend",
     "/api/registry/charts/districts",
     "/api/registry/charts/composition",
     "/api/pbms/filters",

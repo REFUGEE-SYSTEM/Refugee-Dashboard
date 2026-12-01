@@ -30,6 +30,27 @@ async function fetchJson(url) {
 
 export default function App() {
   const [mode, setMode] = useState(null);
+
+  useEffect(() => {
+    fetch("/config.json")
+      .then((r) => (r.ok ? r.json() : { mode: "registry" }))
+      .then((cfg) => {
+        const m = cfg.mode === "pbms" ? "pbms" : "registry";
+        setMode(m);
+        document.title = m === "pbms" ? "PBMS Programme Dashboard" : "Refugee Management System";
+      })
+      .catch(() => {
+        setMode("registry");
+        document.title = "Refugee Management System";
+      });
+  }, []);
+
+  if (!mode) return null;
+  if (mode === "registry") return <OverviewDashboard />;
+  return <PbmsDashboard />;
+}
+
+function PbmsDashboard() {
   const [filtersMeta, setFiltersMeta] = useState(null);
   const [filters, setFilters] = useState({});
   const [loading, setLoading] = useState(true);
@@ -38,57 +59,24 @@ export default function App() {
   const captureRef = useRef(null);
 
   useEffect(() => {
-    if (window.location.pathname.startsWith("/overview")) {
-      setMode("overview");
-      document.title = "Refugee Management Overview";
-      return;
-    }
-    fetch("/config.json")
-      .then((r) => (r.ok ? r.json() : { mode: "registry" }))
-      .then((cfg) => {
-        const m = cfg.mode === "pbms" ? "pbms" : cfg.mode === "overview" ? "overview" : "registry";
-        setMode(m);
-        document.title =
-          m === "pbms"
-            ? "PBMS Programme Dashboard"
-            : m === "overview"
-              ? "Refugee Management Overview"
-              : "Refugee Registry Dashboard";
-      })
-      .catch(() => setMode("registry"));
+    fetchJson("/api/pbms/filters")
+      .then(setFiltersMeta)
+      .catch((e) => setError(e.message));
   }, []);
 
   useEffect(() => {
-    if (!mode || mode === "overview") return;
-    fetchJson(`/api/${mode}/filters`)
-      .then(setFiltersMeta)
-      .catch((e) => setError(e.message));
-  }, [mode]);
-
-  useEffect(() => {
-    if (!mode || mode === "overview") return;
     let cancelled = false;
     setLoading(true);
     setError("");
     const qs = buildQuery(filters);
-    const endpoints =
-      mode === "registry"
-        ? {
-            kpis: `/api/registry/kpis${qs}`,
-            legalStatus: `/api/registry/charts/legal-status${qs}`,
-            ageBands: `/api/registry/charts/age-bands${qs}`,
-            gender: `/api/registry/charts/gender${qs}`,
-            topCountries: `/api/registry/charts/top-countries${qs}`,
-            trend: `/api/registry/charts/trend${qs}`,
-          }
-        : {
-            kpis: `/api/pbms/kpis${qs}`,
-            cycleBreakdown: `/api/pbms/charts/cycle-breakdown${qs}`,
-            statusDonut: `/api/pbms/charts/status-donut${qs}`,
-            entitlementBands: `/api/pbms/charts/entitlement-bands${qs}`,
-            topProgrammes: `/api/pbms/charts/top-programmes${qs}`,
-            trend: `/api/pbms/charts/trend${qs}`,
-          };
+    const endpoints = {
+      kpis: `/api/pbms/kpis${qs}`,
+      cycleBreakdown: `/api/pbms/charts/cycle-breakdown${qs}`,
+      statusDonut: `/api/pbms/charts/status-donut${qs}`,
+      entitlementBands: `/api/pbms/charts/entitlement-bands${qs}`,
+      topProgrammes: `/api/pbms/charts/top-programmes${qs}`,
+      trend: `/api/pbms/charts/trend${qs}`,
+    };
 
     Promise.all(
       Object.entries(endpoints).map(async ([k, url]) => [k, await fetchJson(url)])
@@ -106,7 +94,7 @@ export default function App() {
     return () => {
       cancelled = true;
     };
-  }, [mode, filters]);
+  }, [filters]);
 
   const setFilter = (key, value) => {
     setFilters((prev) => {
@@ -136,7 +124,7 @@ export default function App() {
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `${mode}-aggregates.csv`;
+    a.download = "pbms-aggregates.csv";
     a.click();
     URL.revokeObjectURL(url);
   };
@@ -146,11 +134,10 @@ export default function App() {
     const canvas = await html2canvas(captureRef.current, { backgroundColor: "#f3f6f8" });
     const a = document.createElement("a");
     a.href = canvas.toDataURL("image/png");
-    a.download = `${mode}-dashboard.png`;
+    a.download = "pbms-dashboard.png";
     a.click();
   };
 
-  const title = mode === "pbms" ? "PBMS Programme" : "Refugee Registry";
   const pbmsCycles = useMemo(() => {
     if (!filtersMeta?.cycles) return [];
     const list = filters.programme
@@ -161,16 +148,6 @@ export default function App() {
 
   const kpiCards = useMemo(() => {
     const k = data.kpis || {};
-    if (mode === "registry") {
-      return [
-        { label: "Total Registered", value: formatCell(k.total_registered), sub: "All records in registry" },
-        { label: "Active", value: formatCell(k.active_count), sub: "Status = ACTIVE" },
-        { label: "% Female", value: `${k.pct_female?.value ?? 0}%`, sub: `${formatCell(k.female_count)} female` },
-        { label: "Children <18", value: formatCell(k.children_u18), sub: "Derived from birth_date" },
-        { label: "UASC / Serious Medical", value: formatCell(k.uasc_or_medical), sub: `${formatCell(k.uasc_count)} UASC, ${formatCell(k.medical_count)} medical` },
-        { label: "WG Disabilities", value: formatCell(k.wg_disabilities), sub: "Any Washington Group difficulty" },
-      ];
-    }
     return [
       { label: "Programmes", value: formatCell(k.programmes), sub: "Defined in PBMS" },
       { label: "Disbursement Cycles", value: formatCell(k.disbursement_cycles), sub: "Configured cycles" },
@@ -179,10 +156,7 @@ export default function App() {
       { label: "Funds Blocked (UGX)", value: formatCell(k.funds_blocked_ugx), sub: "Bridge FUNDS_BLOCK_SUCCESS" },
       { label: "Active SPAR Mappings", value: formatCell(k.active_spar_mappings), sub: "ID-to-FA mappings" },
     ];
-  }, [data.kpis, mode]);
-
-  if (!mode) return null;
-  if (mode === "overview") return <OverviewDashboard />;
+  }, [data.kpis]);
 
   return (
     <div ref={captureRef}>
@@ -198,7 +172,7 @@ export default function App() {
               e.currentTarget.style.display = "none";
             }}
           />
-          <h1 className="topbar-title">{title}</h1>
+          <h1 className="topbar-title">PBMS Programme</h1>
         </div>
         <div className="topbar-actions">
           <button type="button" className="btn" onClick={() => window.history.back()} aria-label="Back">
@@ -220,23 +194,10 @@ export default function App() {
       <main className="shell">
         <aside className="sidebar" aria-label="Dashboard Filters">
           <h2>Filters</h2>
-          {mode === "registry" ? (
-            <>
-              <FilterSelect id="f-rec" label="Record Status" value={filters.record_status || ""} options={filtersMeta?.record_status || []} onChange={(v) => setFilter("record_status", v)} />
-              <FilterSelect id="f-leg" label="Legal Status" value={filters.legal_status || ""} options={filtersMeta?.legal_status || []} onChange={(v) => setFilter("legal_status", v)} />
-              <FilterSelect id="f-gen" label="Gender" value={filters.gender || ""} options={filtersMeta?.gender || []} onChange={(v) => setFilter("gender", v)} />
-              <FilterSelect id="f-orig" label="Country of Origin" value={filters.country_of_origin || ""} options={filtersMeta?.country_of_origin || []} onChange={(v) => setFilter("country_of_origin", v)} />
-              <FilterSelect id="f-hh" label="Part of Household" value={filters.has_household || ""} options={filtersMeta?.has_household || []} onChange={(v) => setFilter("has_household", v)} />
-              <FilterSelect id="f-uasc" label="UASC Status" value={filters.uasc_status || ""} options={filtersMeta?.uasc_status || []} onChange={(v) => setFilter("uasc_status", v)} />
-            </>
-          ) : (
-            <>
-              <FilterSelect id="f-prog" label="Programme" value={filters.programme || ""} options={filtersMeta?.programmes || []} onChange={(v) => setFilter("programme", v)} />
-              <FilterSelect id="f-cyc" label="Disbursement Cycle" value={filters.cycle_name || ""} options={pbmsCycles} onChange={(v) => setFilter("cycle_name", v)} />
-              <FilterSelect id="f-stg" label="List Stage" value={filters.list_stage || ""} options={filtersMeta?.list_stages || []} onChange={(v) => setFilter("list_stage", v)} />
-              <FilterSelect id="f-app" label="Approval Status" value={filters.approval_status || ""} options={filtersMeta?.approval_statuses || []} onChange={(v) => setFilter("approval_status", v)} />
-            </>
-          )}
+          <FilterSelect id="f-prog" label="Programme" value={filters.programme || ""} options={filtersMeta?.programmes || []} onChange={(v) => setFilter("programme", v)} />
+          <FilterSelect id="f-cyc" label="Disbursement Cycle" value={filters.cycle_name || ""} options={pbmsCycles} onChange={(v) => setFilter("cycle_name", v)} />
+          <FilterSelect id="f-stg" label="List Stage" value={filters.list_stage || ""} options={filtersMeta?.list_stages || []} onChange={(v) => setFilter("list_stage", v)} />
+          <FilterSelect id="f-app" label="Approval Status" value={filters.approval_status || ""} options={filtersMeta?.approval_statuses || []} onChange={(v) => setFilter("approval_status", v)} />
           <button type="button" className="btn btn-clear" onClick={() => setFilters({})}>
             Clear All
           </button>
@@ -255,14 +216,10 @@ export default function App() {
             ))}
           </section>
 
-          {mode === "registry" ? (
-            <RegistryCharts data={data} loading={loading} />
-          ) : (
-            <PbmsCharts data={data} loading={loading} />
-          )}
+          <PbmsCharts data={data} loading={loading} />
 
           <footer className="footnote">
-            Source: Refugee Registry / PBMS / SPAR / G2P-Bridge read-only aggregates — Fictional demo data (aggregates only, no personal data).
+            Source: PBMS / SPAR / G2P-Bridge read-only aggregates — Fictional demo data (aggregates only, no personal data).
           </footer>
         </div>
       </main>
@@ -282,95 +239,6 @@ function FilterSelect({ id, label, value, options, onChange }) {
           </option>
         ))}
       </select>
-    </div>
-  );
-}
-
-function RegistryCharts({ data, loading }) {
-  const legalItems = data.legalStatus?.items || [];
-  const ageItems = data.ageBands?.items || [];
-  const genderItems = data.gender?.items || [];
-  const countryItems = data.topCountries?.items || [];
-  const trendItems = data.trend?.items || [];
-
-  return (
-    <div className="charts-grid">
-      <EChartCard
-        title="Registrations by Legal Status"
-        loading={loading}
-        isEmpty={!legalItems.length}
-        option={{
-          color: [PALETTE[0]],
-          tooltip: { trigger: "axis" },
-          grid: { left: 160, right: 24, top: 16, bottom: 28 },
-          xAxis: { type: "value" },
-          yAxis: { type: "category", data: legalItems.map((i) => i.label) },
-          series: [{ type: "bar", data: legalItems.map((i) => i.value ?? 0) }],
-        }}
-      />
-      <EChartCard
-        title="Age Distribution (from birth_date)"
-        loading={loading}
-        isEmpty={!ageItems.length}
-        option={{
-          color: [PALETTE[1]],
-          tooltip: { trigger: "axis" },
-          grid: { left: 44, right: 16, top: 16, bottom: 32 },
-          xAxis: { type: "category", data: ageItems.map((i) => i.label) },
-          yAxis: { type: "value" },
-          series: [{ type: "bar", data: ageItems.map((i) => i.value ?? 0) }],
-        }}
-      />
-      <EChartCard
-        title="Gender Breakdown"
-        loading={loading}
-        isEmpty={!genderItems.length}
-        option={{
-          color: PALETTE,
-          tooltip: { trigger: "item", formatter: "{b}: {c} ({d}%)" },
-          legend: { bottom: 0 },
-          series: [
-            {
-              type: "pie",
-              radius: ["45%", "70%"],
-              data: genderItems.map((i) => ({ name: i.label, value: i.value ?? 0 })),
-            },
-          ],
-        }}
-      />
-      <section className="card">
-        <h3>Top Countries of Origin</h3>
-        {loading ? (
-          <div className="empty-state">Loading...</div>
-        ) : !countryItems.length ? (
-          <div className="empty-state">No records match filters</div>
-        ) : (
-          <ul className="ranked-list">
-            {countryItems.map((c, idx) => (
-              <li className="ranked-item" key={c.label}>
-                <div className="ranked-left">
-                  <span className="ranked-name">#{idx + 1} {c.label}</span>
-                </div>
-                <span className="ranked-val">{formatCell(c)}</span>
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
-      <EChartCard
-        title="Cumulative Registrations Over Time"
-        wide
-        loading={loading}
-        isEmpty={!trendItems.length}
-        option={{
-          color: [PALETTE[0]],
-          tooltip: { trigger: "axis" },
-          grid: { left: 48, right: 20, top: 20, bottom: 32 },
-          xAxis: { type: "category", data: trendItems.map((i) => i.date) },
-          yAxis: { type: "value" },
-          series: [{ name: "Cumulative", type: "line", smooth: true, areaStyle: { opacity: 0.12 }, data: trendItems.map((i) => i.cumulative?.value ?? 0) }],
-        }}
-      />
     </div>
   );
 }

@@ -17,7 +17,6 @@ from .queries import (
     build_registry_districts_sql,
     build_registry_grouped_sql,
     build_registry_kpi_sql,
-    build_registry_trend_sql,
     suppress_count,
 )
 
@@ -119,7 +118,7 @@ def registry_filters(settings: Settings = Depends(get_settings)):
                 "gender": distinct_vals("gender"),
                 "country_of_origin": distinct_vals("country_of_origin"),
                 "uasc_status": distinct_vals("unaccompanied_separated_status"),
-                "has_household": ["true", "false"],
+                "has_household": ["true", "false", "null"],
             }
 
     return cache.get_or_set("reg:filters", _load)
@@ -143,10 +142,14 @@ def registry_kpis(
             "active_count": suppress_count(row.get("active_count"), m),
             "pct_female": {"value": float(row.get("pct_female") or 0.0), "suppressed": False},
             "female_count": suppress_count(row.get("female_count"), m),
+            "male_count": suppress_count(row.get("male_count"), m),
             "children_u18": suppress_count(row.get("children_u18"), m),
+            "youth_18_30": suppress_count(row.get("youth_18_30"), m),
+            "elderly_60_plus": suppress_count(row.get("elderly_60_plus"), m),
             "uasc_or_medical": suppress_count(row.get("uasc_or_medical"), m),
             "uasc_count": suppress_count(row.get("uasc_count"), m),
             "medical_count": suppress_count(row.get("medical_count"), m),
+            "asylum_awaiting": suppress_count(row.get("asylum_awaiting"), m),
             "wg_disabilities": suppress_count(row.get("wg_disabilities"), m),
         }
 
@@ -191,43 +194,24 @@ def registry_top_countries(f: RegistryFilters = Depends(_reg_filters), settings:
 def registry_age_bands(f: RegistryFilters = Depends(_reg_filters), settings: Settings = Depends(get_settings)):
     cache = _get_cache(settings)
     key = f"reg:age:{f}"
-    order = ["0-4", "5-11", "12-17", "18-59", "60+", "Unknown"]
+    order = ["0-4", "5-11", "12-17", "18-30", "31-59", "60+", "Unknown"]
 
     def _load():
         sql, params = build_registry_age_bands_sql(f)
         with _connect(settings.db_host, settings.registry_port, settings.registry_db, settings.ro_user, settings.ro_password) as conn:
             rows = _fetchall(conn, sql, params)
-        by_band = {r["age_band"]: r["cnt"] for r in rows}
-        m = settings.min_cell_size
-        return {
-            "items": [
-                {"label": band, **suppress_count(by_band.get(band, 0), m)}
-                for band in order
-                if band in by_band or band != "Unknown"
-            ]
-        }
-
-    return cache.get_or_set(key, _load)
-
-
-@app.get("/api/registry/charts/trend")
-def registry_trend(f: RegistryFilters = Depends(_reg_filters), settings: Settings = Depends(get_settings)):
-    cache = _get_cache(settings)
-    key = f"reg:trend:{f}"
-
-    def _load():
-        sql, params = build_registry_trend_sql(f)
-        with _connect(settings.db_host, settings.registry_port, settings.registry_db, settings.ro_user, settings.ro_password) as conn:
-            rows = _fetchall(conn, sql, params)
+        by_band = {r["age_band"]: r for r in rows}
         m = settings.min_cell_size
         return {
             "items": [
                 {
-                    "date": r["date"],
-                    "daily": suppress_count(r["daily_count"], m),
-                    "cumulative": suppress_count(r["cumulative_count"], m),
+                    "label": band,
+                    **suppress_count(by_band.get(band, {}).get("cnt", 0), m),
+                    "female": suppress_count(by_band.get(band, {}).get("female_cnt", 0), m),
+                    "male": suppress_count(by_band.get(band, {}).get("male_cnt", 0), m),
                 }
-                for r in rows
+                for band in order
+                if band in by_band or band != "Unknown"
             ]
         }
 
@@ -271,11 +255,15 @@ def registry_composition(f: RegistryFilters = Depends(_reg_filters), settings: S
         m = settings.min_cell_size
         return {
             "total_count": suppress_count(row.get("total_count"), m),
-            "in_household": suppress_count(row.get("in_household"), m),
-            "individual_only": suppress_count(row.get("individual_only"), m),
+            "hh_yes": suppress_count(row.get("hh_yes"), m),
+            "hh_no": suppress_count(row.get("hh_no"), m),
+            "hh_not_answered": suppress_count(row.get("hh_not_answered"), m),
+            "avg_hh_size": float(row.get("avg_hh_size") or 0.0),
+            "total_hh_people": suppress_count(row.get("total_hh_people"), m),
             "unaccompanied": suppress_count(row.get("unaccompanied"), m),
             "separated": suppress_count(row.get("separated"), m),
             "serious_medical": suppress_count(row.get("serious_medical"), m),
+            "asylum_awaiting": suppress_count(row.get("asylum_awaiting"), m),
         }
 
     return cache.get_or_set(key, _load)

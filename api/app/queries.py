@@ -72,9 +72,12 @@ def build_registry_where(f: RegistryFilters) -> Tuple[str, List[Any]]:
     if f.country_of_origin:
         clauses.append("country_of_origin = %s")
         params.append(f.country_of_origin)
-    if f.has_household in ("true", "false"):
-        clauses.append("has_household = %s")
-        params.append(f.has_household == "true")
+    if f.has_household == "true":
+        clauses.append("has_household = true")
+    elif f.has_household == "false":
+        clauses.append("has_household = false")
+    elif f.has_household == "null":
+        clauses.append("has_household IS NULL")
     if f.uasc_status:
         clauses.append("unaccompanied_separated_status = %s")
         params.append(f.uasc_status)
@@ -91,11 +94,21 @@ def build_registry_kpi_sql(f: RegistryFilters) -> Tuple[str, List[Any]]:
       COUNT(*) AS total_registered,
       COUNT(*) FILTER (WHERE record_status = 'ACTIVE') AS active_count,
       COUNT(*) FILTER (WHERE gender = 'FEMALE') AS female_count,
+      COUNT(*) FILTER (WHERE gender = 'MALE') AS male_count,
       ROUND(100.0 * COUNT(*) FILTER (WHERE gender = 'FEMALE') / NULLIF(COUNT(*), 0), 1) AS pct_female,
       COUNT(*) FILTER (WHERE birth_date IS NOT NULL AND AGE(CURRENT_DATE, birth_date) < INTERVAL '18 years') AS children_u18,
+      COUNT(*) FILTER (
+        WHERE birth_date IS NOT NULL
+          AND AGE(CURRENT_DATE, birth_date) >= INTERVAL '18 years'
+          AND AGE(CURRENT_DATE, birth_date) < INTERVAL '31 years'
+      ) AS youth_18_30,
+      COUNT(*) FILTER (WHERE birth_date IS NOT NULL AND AGE(CURRENT_DATE, birth_date) >= INTERVAL '60 years') AS elderly_60_plus,
       COUNT(*) FILTER (WHERE unaccompanied_separated_status IN ('UNACCOMPANIED', 'SEPARATED') OR has_serious_medical_condition = true) AS uasc_or_medical,
       COUNT(*) FILTER (WHERE unaccompanied_separated_status IN ('UNACCOMPANIED', 'SEPARATED')) AS uasc_count,
       COUNT(*) FILTER (WHERE has_serious_medical_condition = true) AS medical_count,
+      COUNT(*) FILTER (
+        WHERE legal_status IN ('ASYLUM_SEEKER_LODGED', 'ASYLUM_SEEKER_PENDING_INTERVIEW', 'ASYLUM_SEEKER_PENDING_APPEAL')
+      ) AS asylum_awaiting,
       COUNT(*) FILTER (
         WHERE COALESCE(wg_seeing, 'NO_DIFFICULTY') <> 'NO_DIFFICULTY'
            OR COALESCE(wg_hearing, 'NO_DIFFICULTY') <> 'NO_DIFFICULTY'
@@ -134,31 +147,16 @@ def build_registry_age_bands_sql(f: RegistryFilters) -> Tuple[str, List[Any]]:
         WHEN AGE(CURRENT_DATE, birth_date) < INTERVAL '5 years' THEN '0-4'
         WHEN AGE(CURRENT_DATE, birth_date) < INTERVAL '12 years' THEN '5-11'
         WHEN AGE(CURRENT_DATE, birth_date) < INTERVAL '18 years' THEN '12-17'
-        WHEN AGE(CURRENT_DATE, birth_date) < INTERVAL '60 years' THEN '18-59'
+        WHEN AGE(CURRENT_DATE, birth_date) < INTERVAL '31 years' THEN '18-30'
+        WHEN AGE(CURRENT_DATE, birth_date) < INTERVAL '60 years' THEN '31-59'
         ELSE '60+'
       END AS age_band,
-      COUNT(*) AS cnt
+      COUNT(*) AS cnt,
+      COUNT(*) FILTER (WHERE gender = 'FEMALE') AS female_cnt,
+      COUNT(*) FILTER (WHERE gender = 'MALE') AS male_cnt
     FROM g2p_register_refugees
     WHERE {where}
     GROUP BY 1
-    """.strip()
-    return sql, params
-
-
-def build_registry_trend_sql(f: RegistryFilters) -> Tuple[str, List[Any]]:
-    where, params = build_registry_where(f)
-    sql = f"""
-    WITH daily AS (
-      SELECT DATE_TRUNC('day', created_at)::date AS reg_date, COUNT(*) AS daily_count
-      FROM g2p_register_refugees
-      WHERE {where} AND created_at IS NOT NULL
-      GROUP BY 1
-    )
-    SELECT reg_date::text AS date,
-           daily_count,
-           SUM(daily_count) OVER (ORDER BY reg_date)::bigint AS cumulative_count
-    FROM daily
-    ORDER BY reg_date ASC
     """.strip()
     return sql, params
 
@@ -181,11 +179,17 @@ def build_registry_composition_sql(f: RegistryFilters) -> Tuple[str, List[Any]]:
     sql = f"""
     SELECT
       COUNT(*) AS total_count,
-      COUNT(*) FILTER (WHERE has_household = true) AS in_household,
-      COUNT(*) FILTER (WHERE COALESCE(has_household, false) = false) AS individual_only,
+      COUNT(*) FILTER (WHERE has_household = true) AS hh_yes,
+      COUNT(*) FILTER (WHERE has_household = false) AS hh_no,
+      COUNT(*) FILTER (WHERE has_household IS NULL) AS hh_not_answered,
+      ROUND(AVG(household_size) FILTER (WHERE has_household = true AND household_size IS NOT NULL), 1) AS avg_hh_size,
+      COALESCE(SUM(household_size) FILTER (WHERE has_household = true AND household_size IS NOT NULL), 0) AS total_hh_people,
       COUNT(*) FILTER (WHERE unaccompanied_separated_status = 'UNACCOMPANIED') AS unaccompanied,
       COUNT(*) FILTER (WHERE unaccompanied_separated_status = 'SEPARATED') AS separated,
-      COUNT(*) FILTER (WHERE has_serious_medical_condition = true) AS serious_medical
+      COUNT(*) FILTER (WHERE has_serious_medical_condition = true) AS serious_medical,
+      COUNT(*) FILTER (
+        WHERE legal_status IN ('ASYLUM_SEEKER_LODGED', 'ASYLUM_SEEKER_PENDING_INTERVIEW', 'ASYLUM_SEEKER_PENDING_APPEAL')
+      ) AS asylum_awaiting
     FROM g2p_register_refugees
     WHERE {where}
     """.strip()

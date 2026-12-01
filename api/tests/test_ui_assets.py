@@ -101,6 +101,50 @@ class TestUiHeaderLogo(unittest.TestCase):
                 f"KPI {tone} ink contrast < 4.5:1",
             )
 
+    def test_single_page_overview_root_redirect_and_no_pbms_or_old_registry(self):
+        with open(os.path.join(ROOT, "ui", "src", "App.jsx"), encoding="utf-8") as f:
+            app_jsx = f.read()
+        self.assertIn("return <OverviewDashboard />;", app_jsx)
+        self.assertNotIn("RegistryCharts", app_jsx)
+        self.assertNotIn("/api/registry/charts/trend", app_jsx)
+
+        with open(os.path.join(ROOT, "docker", "ui", "nginx.conf"), encoding="utf-8") as f:
+            nginx = f.read()
+        self.assertIn("location = /overview", nginx)
+        self.assertIn("return 302 /;", nginx)
+
+        with open(os.path.join(ROOT, "ui", "src", "components", "OverviewDashboard.jsx"), encoding="utf-8") as f:
+            ov_jsx = f.read()
+        for forbidden in ("/api/pbms", "People Entitled", "Programmes & Payments", "not affected by registry person filters"):
+            self.assertNotIn(forbidden, ov_jsx)
+
+        for item in ("Home", "Registry", "New registration", "PBMS dashboard", "Staff Portal", "Reports", "Coming soon", 'rel="noopener"'):
+            self.assertIn(item, ov_jsx)
+        for old_item in ('>Individuals<', '>Programmes<', '>Payments<'):
+            self.assertNotIn(old_item, ov_jsx)
+
+    def test_label_map_covers_all_registry_codelists(self):
+        with open(os.path.join(ROOT, "ui", "src", "config", "labels.js"), encoding="utf-8") as f:
+            labels_js = f.read()
+        codelist_dir = os.path.abspath(os.path.join(ROOT, "..", "Refugee-Registry", "data", "codelists", "refugee"))
+        if not os.path.isdir(codelist_dir):
+            self.skipTest("Refugee-Registry codelists directory not present")
+        for fname in (
+            "legal_status.json",
+            "country_of_origin.json",
+            "refugee_gender.json",
+            "unaccompanied_child.json",
+            "refugee_record_status.json",
+            "washington_group_answer.json",
+        ):
+            with open(os.path.join(codelist_dir, fname), encoding="utf-8") as f:
+                data = json.load(f)
+            for entry in data.get("values", []):
+                code = entry["value_code"]
+                m = re.search(rf"\b{re.escape(code)}\s*:\s*\"([^\"]+)\"", labels_js)
+                self.assertIsNotNone(m, f"Missing label for {code} from {fname}")
+                self.assertNotEqual(m.group(1), code, f"Label for {code} must not be raw code")
+
 
 if __name__ == "__main__":
     unittest.main()

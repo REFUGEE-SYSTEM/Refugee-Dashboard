@@ -16,7 +16,6 @@ from app.queries import (
     build_registry_districts_sql,
     build_registry_grouped_sql,
     build_registry_kpi_sql,
-    build_registry_trend_sql,
     suppress_count,
 )
 
@@ -31,19 +30,34 @@ class TestApiQueries(unittest.TestCase):
             has_household="true",
             uasc_status="NO",
         )
-        for builder in (build_registry_kpi_sql, build_registry_age_bands_sql, build_registry_trend_sql):
+        for builder in (build_registry_kpi_sql, build_registry_age_bands_sql, build_registry_composition_sql):
             sql, params = builder(f)
             self.assertIn("%s", sql)
             self.assertNotIn("RECOGNISED_REFUGEE", sql)
-            self.assertEqual(len(params), 6)
+            self.assertEqual(len(params), 5)
             for pii in FORBIDDEN_PII_KEYS:
                 self.assertNotIn(pii, sql)
 
         sql_g, params_g = build_registry_grouped_sql(f, "legal_status")
         self.assertEqual(params_g[0], "UNKNOWN")
-        self.assertEqual(len(params_g), 7)
+        self.assertEqual(len(params_g), 6)
         with self.assertRaises(ValueError):
             build_registry_grouped_sql(f, "given_name")
+
+    def test_household_tristate_and_age_bands_sql(self):
+        sql_null, params_null = build_registry_composition_sql(RegistryFilters(has_household="null"))
+        self.assertIn("has_household IS NULL", sql_null)
+        self.assertEqual(params_null, [])
+        for col in ("hh_yes", "hh_no", "hh_not_answered", "avg_hh_size", "total_hh_people", "asylum_awaiting"):
+            self.assertIn(col, sql_null)
+
+        sql_age, _ = build_registry_age_bands_sql(RegistryFilters())
+        for token in ("18-30", "31-59", "female_cnt", "male_cnt"):
+            self.assertIn(token, sql_age)
+
+        sql_kpi, _ = build_registry_kpi_sql(RegistryFilters())
+        for token in ("youth_18_30", "elderly_60_plus", "asylum_awaiting", "active_count"):
+            self.assertIn(token, sql_kpi)
 
     def test_pbms_sql_builders_parameterized(self):
         f = PbmsFilters(
