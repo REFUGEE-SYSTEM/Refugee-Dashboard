@@ -32,6 +32,7 @@ export default function EChartCard({
     }
 
     const chart = echarts.init(containerRef.current);
+    containerRef.current.__echarts_inst__ = chart;
     chartRef.current = chart;
 
     const reduceMotion = prefersReducedMotion();

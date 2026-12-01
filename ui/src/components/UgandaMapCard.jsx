@@ -96,6 +96,7 @@ export default function UgandaMapCard({
   useEffect(() => {
     if (!geoReady || !boxRef.current || loading) return;
     const chart = echarts.init(boxRef.current);
+    boxRef.current.__echarts_inst__ = chart;
 
     const seriesData = [];
     const seen = new Set();
