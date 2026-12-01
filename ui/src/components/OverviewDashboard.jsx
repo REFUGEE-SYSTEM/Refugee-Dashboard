@@ -1,17 +1,24 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import html2canvas from "html2canvas";
+import React, { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
+import * as echarts from "echarts";
 import EChartCard from "./EChartCard.jsx";
-import UgandaMapCard from "./UgandaMapCard.jsx";
+import UgandaMapCard, { displayDistrictName, formatDistrictCount } from "./UgandaMapCard.jsx";
 import { formatCodeLabel } from "../config/labels.js";
 import { UGANDA_SILHOUETTE_PATH } from "../config/ugandaSilhouette.js";
+import {
+  computeSidebarExpanded,
+  createInitialSidebarState,
+  loadPinnedState,
+  savePinnedState,
+  sidebarReducer,
+} from "../utils/sidebarState.js";
 
 export const CAT_PALETTE = [
-  "#1F9D6B", // Emerald
+  "#178559", // Emerald
   "#DC4C3E", // Coral
-  "#D97706", // Amber
+  "#C26504", // Amber
   "#7C5CD6", // Violet
   "#D1457F", // Rose
-  "#B08B4F", // Sand
+  "#8A6A2C", // Sand
   "#6B7F2A", // Olive
   "#9E2A2B", // Crimson
 ];
@@ -20,8 +27,8 @@ const GRID_LINE = "#E5E7EB";
 const AXIS_TEXT = "#4A607A";
 
 const LEGAL_STATUS_COLORS = {
-  RECOGNISED_REFUGEE: "#1F9D6B",
-  ASYLUM_SEEKER_PENDING_INTERVIEW: "#D97706",
+  RECOGNISED_REFUGEE: "#178559",
+  ASYLUM_SEEKER_PENDING_INTERVIEW: "#C26504",
   ASYLUM_SEEKER_LODGED: "#7C5CD6",
   ASYLUM_SEEKER_PENDING_APPEAL: "#D1457F",
   UNKNOWN: NEUTRAL_SLATE,
@@ -73,6 +80,53 @@ function formatTimeHHMM(date) {
   return `${hh}:${mm}`;
 }
 
+function MiniRing({ pct, color, size = 34 }) {
+  const clamped = Math.max(0, Math.min(100, Number(pct) || 0));
+  const r = 13;
+  const c = 2 * Math.PI * r;
+  const offset = c - (clamped / 100) * c;
+  return (
+    <svg width={size} height={size} viewBox="0 0 34 34" className="ov-mini-ring" aria-hidden="true">
+      <circle cx="17" cy="17" r={r} fill="none" stroke="#E2E8F0" strokeWidth="4" />
+      <circle
+        cx="17"
+        cy="17"
+        r={r}
+        fill="none"
+        stroke={color}
+        strokeWidth="4"
+        strokeLinecap="round"
+        strokeDasharray={c}
+        strokeDashoffset={offset}
+        transform="rotate(-90 17 17)"
+      />
+    </svg>
+  );
+}
+
+function ExpandBtn({ title, expanded = false, onClick }) {
+  const label = expanded ? `Collapse ${title}` : `Expand ${title}`;
+  return (
+    <button
+      type="button"
+      className="ov-expand-btn"
+      title={expanded ? "Collapse" : "Expand"}
+      aria-label={label}
+      onClick={onClick}
+    >
+      {expanded ? (
+        <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+          <path fill="currentColor" d="M6 2v4H2V4.5h2.5V2H6Zm4 0h1.5v2.5H14V6h-4V2Zm-4 12H4.5v-2.5H2V10h4v4Zm4-4h4v1.5h-2.5V14H10v-4Z" />
+        </svg>
+      ) : (
+        <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+          <path fill="currentColor" d="M2 2h4v1.5H3.5V6H2V2Zm8 0h4v4h-1.5V3.5H10V2ZM2 10h1.5v2.5H6V14H2v-4Zm10.5 2.5V10H14v4h-4v-1.5h2.5Z" />
+        </svg>
+      )}
+    </button>
+  );
+}
+
 export default function OverviewDashboard() {
   const [filtersMeta, setFiltersMeta] = useState(null);
   const [filters, setFilters] = useState({});
@@ -81,15 +135,38 @@ export default function OverviewDashboard() {
   const [error, setError] = useState("");
   const [data, setData] = useState({});
   const [asOf, setAsOf] = useState(() => formatTimeHHMM(new Date()));
-  const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
-  const captureRef = useRef(null);
+  const [expandedPanel, setExpandedPanel] = useState(null);
+
+  const [sideState, dispatchSide] = useReducer(sidebarReducer, undefined, () =>
+    createInitialSidebarState(
+      loadPinnedState(),
+      typeof window !== "undefined" ? window.innerWidth < 1100 : false
+    )
+  );
+  const hoverOpenTimer = useRef(null);
+  const hoverCloseTimer = useRef(null);
+  const pointerDownInsideSide = useRef(false);
+  const lastExpandBtnRef = useRef(null);
+  const modalRef = useRef(null);
+
+  const sidebarExpanded = computeSidebarExpanded(sideState);
 
   useEffect(() => {
     document.title = "Registered Dashboard";
     fetchJson("/api/registry/filters")
       .then(setFiltersMeta)
       .catch((e) => setError(e.message));
+
+    const onResize = () => {
+      dispatchSide({ type: "SET_MOBILE", isMobile: window.innerWidth < 1100 });
+    };
+    window.addEventListener("resize", onResize);
+    return () => window.removeEventListener("resize", onResize);
   }, []);
+
+  useEffect(() => {
+    savePinnedState(sideState.pinned);
+  }, [sideState.pinned]);
 
   useEffect(() => {
     let cancelled = false;
@@ -125,6 +202,47 @@ export default function OverviewDashboard() {
     };
   }, [filters, refreshTick]);
 
+  // Modal Esc + focus trap + return focus
+  useEffect(() => {
+    if (!expandedPanel) return;
+    const prevFocused = lastExpandBtnRef.current || document.activeElement;
+    const modalEl = modalRef.current;
+    if (modalEl) {
+      const firstBtn = modalEl.querySelector("button, [tabindex]:not([tabindex='-1'])");
+      if (firstBtn) firstBtn.focus();
+    }
+
+    const onKeyDown = (e) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        setExpandedPanel(null);
+        return;
+      }
+      if (e.key === "Tab" && modalEl) {
+        const focusables = modalEl.querySelectorAll(
+          'button:not([disabled]), select:not([disabled]), [href], [tabindex]:not([tabindex="-1"])'
+        );
+        if (!focusables.length) return;
+        const first = focusables[0];
+        const last = focusables[focusables.length - 1];
+        if (e.shiftKey && document.activeElement === first) {
+          e.preventDefault();
+          last.focus();
+        } else if (!e.shiftKey && document.activeElement === last) {
+          e.preventDefault();
+          first.focus();
+        }
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      if (prevFocused && typeof prevFocused.focus === "function") {
+        prevFocused.focus();
+      }
+    };
+  }, [expandedPanel]);
+
   const setFilter = useCallback((key, val) => {
     setFilters((prev) => ({ ...prev, [key]: val }));
   }, []);
@@ -145,53 +263,26 @@ export default function OverviewDashboard() {
     [filters]
   );
 
-  const handleBack = () => {
-    if (window.history.length > 1) {
-      window.history.back();
-    } else {
-      window.location.href = "/";
-    }
+  const handleSideMouseEnter = () => {
+    if (sideState.isMobile) return;
+    if (hoverCloseTimer.current) clearTimeout(hoverCloseTimer.current);
+    hoverOpenTimer.current = setTimeout(() => {
+      dispatchSide({ type: "HOVER_ENTER" });
+    }, 120);
   };
 
-  const handleExportCsv = () => {
-    const rows = [["Section", "Code", "Label", "Value"]];
-    if (data.kpis) {
-      Object.entries(data.kpis).forEach(([k, v]) => {
-        rows.push(["Registry KPI", k, formatCodeLabel(k), fmtCell(v)]);
-      });
-    }
-    ["legalStatus", "ageBands", "gender", "topCountries", "districts"].forEach((sec) => {
-      (data[sec]?.items || []).forEach((it) => {
-        const code = String(it.label || it.district || "");
-        const label = sec === "ageBands" || sec === "districts" ? code : formatCodeLabel(code);
-        rows.push([sec, code, label, fmtCell(it)]);
-      });
-    });
-    if (data.composition) {
-      const c = data.composition;
-      rows.push(["Household", "hh_yes", "Part of household: Yes", fmtCell(c.hh_yes)]);
-      rows.push(["Household", "hh_no", "Part of household: No", fmtCell(c.hh_no)]);
-      rows.push(["Household", "hh_not_answered", "Part of household: Not answered", fmtCell(c.hh_not_answered)]);
-      rows.push(["Household", "avg_hh_size", "Average household size", String(c.avg_hh_size ?? 0)]);
-      rows.push(["Household", "total_hh_people", "Total people in households", fmtCell(c.total_hh_people)]);
-    }
-    const csv = rows.map((r) => r.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(",")).join("\n");
-    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = "registered-dashboard.csv";
-    a.click();
-    URL.revokeObjectURL(url);
+  const handleSideMouseLeave = () => {
+    if (sideState.isMobile) return;
+    if (hoverOpenTimer.current) clearTimeout(hoverOpenTimer.current);
+    if (pointerDownInsideSide.current || sideState.selectOpen) return;
+    hoverCloseTimer.current = setTimeout(() => {
+      dispatchSide({ type: "HOVER_LEAVE" });
+    }, 250);
   };
 
-  const handleScreenshot = async () => {
-    if (!captureRef.current) return;
-    const canvas = await html2canvas(captureRef.current, { backgroundColor: "#f4f7fc", useCORS: true });
-    const a = document.createElement("a");
-    a.href = canvas.toDataURL("image/png");
-    a.download = "registered-dashboard.png";
-    a.click();
+  const openPanel = (panelId, e) => {
+    lastExpandBtnRef.current = e?.currentTarget || null;
+    setExpandedPanel(panelId);
   };
 
   const k = data.kpis || {};
@@ -206,6 +297,9 @@ export default function OverviewDashboard() {
     otherGenderCnt > 0
       ? `Other/unknown gender: ${otherGenderCnt} (${fmtPct(k.gender_other_unknown, totalReg)})`
       : "No other/unknown gender records";
+
+  const childrenPct = pctNum(k.children_u18, totalReg);
+  const disabilityPct = pctNum(k.wg_disabilities, totalReg);
 
   const kpiCards = useMemo(
     () => [
@@ -230,6 +324,8 @@ export default function OverviewDashboard() {
         sub: `${fmtCell(k.male_count)} of ${fmtCell(k.total_registered)}`,
         small: isSmallGroup(k.male_count),
         title: genderRemainderTip,
+        ringPct: k.pct_male?.value ?? 0,
+        ringColor: "#C26504",
       },
       {
         tone: "violet",
@@ -238,6 +334,8 @@ export default function OverviewDashboard() {
         sub: `${fmtCell(k.female_count)} of ${fmtCell(k.total_registered)}`,
         small: isSmallGroup(k.female_count),
         title: genderRemainderTip,
+        ringPct: k.pct_female?.value ?? 0,
+        ringColor: "#7C5CD6",
       },
       {
         tone: "sand",
@@ -245,48 +343,473 @@ export default function OverviewDashboard() {
         value: fmtCell(k.children_u18),
         sub: `${fmtPct(k.children_u18, totalReg)} of registered`,
         small: isSmallGroup(k.children_u18),
+        ringPct: childrenPct,
+        ringColor: "#8A6A2C",
       },
       {
         tone: "rose",
-        label: "Persons with Disability (WG)",
+        label: "With disability (WG)",
         value: fmtCell(k.wg_disabilities),
         sub: `${fmtPct(k.wg_disabilities, totalReg)} of registered`,
         small: isSmallGroup(k.wg_disabilities),
+        ringPct: disabilityPct,
+        ringColor: "#D1457F",
       },
     ],
-    [k, totalReg, genderRemainderTip]
+    [k, totalReg, genderRemainderTip, childrenPct, disabilityPct]
   );
 
   const femaleCount = k.female_count?.value ?? 0;
   const maleCount = k.male_count?.value ?? 0;
   const genderTotal = femaleCount + maleCount;
-  const femalePct = genderTotal > 0 ? ((femaleCount / genderTotal) * 100).toFixed(1) : "0.0";
-  const malePct = genderTotal > 0 ? ((maleCount / genderTotal) * 100).toFixed(1) : "0.0";
+  const femalePct = genderTotal > 0 ? Number(((femaleCount / genderTotal) * 100).toFixed(1)) : 0;
 
-  // Semantic consistency: Women = #7C5CD6 (Violet), Children = #B08B4F (Sand), Disability = #D1457F (Rose)
-  const insightsData = [
-    { label: "Women", cell: k.female_count, color: "#7C5CD6" },
-    { label: "Children (<18)", cell: k.children_u18, color: "#B08B4F" },
-    { label: "Youth (18–30)", cell: k.youth_18_30, color: "#D97706" },
-    { label: "Elderly (60+)", cell: k.elderly_60_plus, color: "#6B7F2A" },
-    { label: "UASC", cell: k.uasc_count, color: "#DC4C3E" },
-    { label: "Disability (WG)", cell: k.wg_disabilities, color: "#D1457F" },
-    { label: "Serious Medical", cell: k.medical_count, color: "#9E2A2B" },
+  // 1. Legal status: ring gauge (largest category % in center) + pill legend
+  const topLegal = legalItems[0];
+  const topLegalPct = topLegal ? pctNum(topLegal, totalReg) : 0;
+  const topLegalColor = topLegal ? LEGAL_STATUS_COLORS[topLegal.label] || CAT_PALETTE[0] : CAT_PALETTE[0];
+  const legalOption = useMemo(
+    () => ({
+      tooltip: {
+        trigger: "item",
+        formatter: () =>
+          legalItems
+            .map((i) => `${formatCodeLabel(i.label)}: ${fmtCell(i)} (${fmtPct(i, totalReg)})`)
+            .join("<br/>"),
+      },
+      series: [
+        {
+          type: "gauge",
+          startAngle: 90,
+          endAngle: -270,
+          radius: "90%",
+          center: ["50%", "50%"],
+          pointer: { show: false },
+          progress: {
+            show: true,
+            overlap: false,
+            roundCap: true,
+            clip: false,
+            itemStyle: { color: topLegalColor },
+          },
+          axisLine: { lineStyle: { width: 12, color: [[1, "#E5E7EB"]] } },
+          splitLine: { show: false },
+          axisTick: { show: false },
+          axisLabel: { show: false },
+          data: [
+            {
+              value: topLegalPct,
+              name: topLegal ? formatCodeLabel(topLegal.label) : "",
+              title: { offsetCenter: ["0%", "26%"], fontSize: 10, color: AXIS_TEXT },
+              detail: {
+                valueAnimation: true,
+                offsetCenter: ["0%", "-8%"],
+                fontSize: 22,
+                fontWeight: 800,
+                color: "#173456",
+                formatter: "{value}%",
+              },
+            },
+          ],
+        },
+      ],
+    }),
+    [legalItems, totalReg, topLegal, topLegalPct, topLegalColor]
+  );
+
+  // 2. Age distribution: smooth gradient area chart with point markers & labels
+  const ageOption = useMemo(
+    () => ({
+      color: ["#DC4C3E"],
+      tooltip: { trigger: "axis" },
+      grid: { left: 36, right: 16, top: 26, bottom: 26 },
+      xAxis: {
+        type: "category",
+        boundaryGap: false,
+        data: ageItems.map((i) => i.label),
+        axisLine: { lineStyle: { color: GRID_LINE } },
+        axisTick: { show: false },
+        axisLabel: { interval: 0, fontSize: 12, color: AXIS_TEXT },
+      },
+      yAxis: {
+        type: "value",
+        minInterval: 1,
+        splitLine: { lineStyle: { color: GRID_LINE } },
+        axisLabel: { fontSize: 12, color: AXIS_TEXT },
+      },
+      series: [
+        {
+          type: "line",
+          smooth: true,
+          symbol: "circle",
+          symbolSize: 7,
+          lineStyle: { width: 2.5, color: "#DC4C3E" },
+          itemStyle: { color: "#DC4C3E", borderColor: "#FFFFFF", borderWidth: 1.5 },
+          areaStyle: {
+            color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
+              { offset: 0, color: "rgba(220, 76, 62, 0.34)" },
+              { offset: 1, color: "rgba(220, 76, 62, 0.03)" },
+            ]),
+          },
+          data: ageItems.map((i) => i.value ?? 0),
+          label: { show: true, position: "top", color: "#173456", fontSize: 12, fontWeight: 700 },
+          labelLayout: { hideOverlap: true },
+        },
+      ],
+    }),
+    [ageItems]
+  );
+
+  // 3. Registry insights: thin horizontal progress bars with rounded tracks + value chip
+  const insightsData = useMemo(
+    () => [
+      { label: "Women", cell: k.female_count, color: "#7C5CD6" },
+      { label: "Children (<18)", cell: k.children_u18, color: "#8A6A2C" },
+      { label: "Youth (18–30)", cell: k.youth_18_30, color: "#C26504" },
+      { label: "Elderly (60+)", cell: k.elderly_60_plus, color: "#6B7F2A" },
+      { label: "UASC", cell: k.uasc_count, color: "#DC4C3E" },
+      { label: "Disability (WG)", cell: k.wg_disabilities, color: "#D1457F" },
+      { label: "Serious Medical", cell: k.medical_count, color: "#9E2A2B" },
+    ],
+    [k]
+  );
+  const insightsOption = useMemo(
+    () => ({
+      tooltip: {
+        trigger: "axis",
+        axisPointer: { type: "shadow" },
+        formatter: (params) => {
+          const p = params?.[0];
+          if (!p) return "";
+          const row = insightsData[p.dataIndex];
+          const cnt = fmtCell(row?.cell);
+          const flag = isSmallGroup(row?.cell) ? " (<5)" : "";
+          return `${p.name}: ${p.value}% (${cnt}${flag})`;
+        },
+      },
+      grid: { left: 102, right: 56, top: 8, bottom: 18 },
+      xAxis: {
+        type: "value",
+        max: 100,
+        interval: 50,
+        splitLine: { lineStyle: { color: GRID_LINE } },
+        axisLabel: { formatter: "{value}%", fontSize: 12, color: AXIS_TEXT },
+      },
+      yAxis: {
+        type: "category",
+        inverse: true,
+        axisLine: { show: false },
+        axisTick: { show: false },
+        data: insightsData.map((r) => r.label),
+        axisLabel: { fontSize: 12, color: "#173456" },
+      },
+      series: [
+        {
+          type: "bar",
+          barWidth: 10,
+          showBackground: true,
+          backgroundStyle: { color: "#EEF2F7", borderRadius: 6 },
+          itemStyle: { borderRadius: 6 },
+          data: insightsData.map((r) => ({
+            value: pctNum(r.cell, totalReg),
+            itemStyle: { color: r.color },
+          })),
+          label: {
+            show: true,
+            position: "right",
+            color: "#173456",
+            backgroundColor: "#F1F5F9",
+            borderRadius: 6,
+            padding: [2, 5],
+            fontSize: 11,
+            fontWeight: 700,
+            formatter: (p) => {
+              const row = insightsData[p.dataIndex];
+              return isSmallGroup(row?.cell) ? `${p.value}% (<5)` : `${p.value}%`;
+            },
+          },
+          labelLayout: { hideOverlap: true },
+        },
+      ],
+    }),
+    [insightsData, totalReg]
+  );
+
+  // 4. Household Composition: 3 small ring gauges + size bucket column chart
+  const hhGauges = [
+    { label: "Yes", cell: comp.hh_yes, pct: pctNum(comp.hh_yes, totalReg), color: "#178559" },
+    { label: "No", cell: comp.hh_no, pct: pctNum(comp.hh_no, totalReg), color: "#DC4C3E" },
+    { label: "Not answered", cell: comp.hh_not_answered, pct: pctNum(comp.hh_not_answered, totalReg), color: NEUTRAL_SLATE },
   ];
+  const hhBucketsOption = useMemo(
+    () => ({
+      color: ["#7C5CD6"],
+      tooltip: {
+        trigger: "axis",
+        formatter: (params) => {
+          const p = params?.[0];
+          if (!p) return "";
+          const b = hhBuckets[p.dataIndex];
+          return `Size ${p.name}: ${p.value}${isSmallGroup(b) ? " (<5)" : ""}`;
+        },
+      },
+      grid: { left: 30, right: 10, top: 24, bottom: 22 },
+      xAxis: {
+        type: "category",
+        axisLine: { lineStyle: { color: GRID_LINE } },
+        axisTick: { show: false },
+        data: hhBuckets.map((b) => b.label),
+        axisLabel: { interval: 0, fontSize: 12, color: AXIS_TEXT },
+      },
+      yAxis: {
+        type: "value",
+        minInterval: 1,
+        splitLine: { lineStyle: { color: GRID_LINE } },
+        axisLabel: { fontSize: 12, color: AXIS_TEXT },
+      },
+      series: [
+        {
+          type: "bar",
+          barMaxWidth: 20,
+          itemStyle: { borderRadius: [5, 5, 0, 0] },
+          data: hhBuckets.map((b) => b.value ?? 0),
+          label: {
+            show: true,
+            position: "top",
+            color: "#173456",
+            fontSize: 12,
+            fontWeight: 700,
+            formatter: (p) => {
+              const b = hhBuckets[p.dataIndex];
+              return isSmallGroup(b) ? `${p.value}*` : `${p.value}`;
+            },
+          },
+          labelLayout: { hideOverlap: true },
+        },
+      ],
+    }),
+    [hhBuckets]
+  );
 
-  const hhAnswerData = [
-    { name: "Yes", value: comp.hh_yes?.value ?? 0, itemStyle: { color: "#1F9D6B" } },
-    { name: "No", value: comp.hh_no?.value ?? 0, itemStyle: { color: "#DC4C3E" } },
-    { name: "Not answered", value: comp.hh_not_answered?.value ?? 0, itemStyle: { color: NEUTRAL_SLATE } },
-  ].filter((d) => d.value > 0);
+  // 5. Country of Origin: Radar ("spread") chart with filled area + compact legend list
+  const maxOrigin = Math.max(1, ...countryItems.map((i) => i.value ?? 0));
+  const originRadarOption = useMemo(
+    () => ({
+      tooltip: {
+        trigger: "item",
+        formatter: () =>
+          countryItems.map((i) => `${formatCodeLabel(i.label)}: ${fmtCell(i)}`).join("<br/>"),
+      },
+      radar: {
+        radius: "58%",
+        center: ["50%", "52%"],
+        splitNumber: 3,
+        axisName: { color: "#173456", fontSize: 11, fontWeight: 600 },
+        splitLine: { lineStyle: { color: GRID_LINE } },
+        splitArea: { areaStyle: { color: ["#FFFFFF", "#F8FAFC"] } },
+        indicator: countryItems.map((i) => ({
+          name: `${formatCodeLabel(i.label)} (${fmtCell(i)})`,
+          max: maxOrigin,
+        })),
+      },
+      series: [
+        {
+          type: "radar",
+          symbol: "circle",
+          symbolSize: 5,
+          lineStyle: { color: "#8A6A2C", width: 2 },
+          itemStyle: { color: "#8A6A2C" },
+          areaStyle: { color: "rgba(138, 106, 44, 0.28)" },
+          data: [{ value: countryItems.map((i) => i.value ?? 0), name: "Origins" }],
+        },
+      ],
+    }),
+    [countryItems, maxOrigin]
+  );
+
+  // 6. Gender & Age Profile: stacked columns (female + male) per age band
+  const genderStackedOption = useMemo(
+    () => ({
+      tooltip: { trigger: "axis", axisPointer: { type: "shadow" } },
+      legend: {
+        bottom: 0,
+        left: "center",
+        itemWidth: 10,
+        itemHeight: 10,
+        textStyle: { fontSize: 12, color: "#173456" },
+      },
+      grid: { left: 34, right: 10, top: 20, bottom: 44 },
+      xAxis: {
+        type: "category",
+        data: ageItems.map((b) => b.label),
+        axisLine: { lineStyle: { color: GRID_LINE } },
+        axisTick: { show: false },
+        axisLabel: { interval: 0, fontSize: 12, color: AXIS_TEXT },
+      },
+      yAxis: {
+        type: "value",
+        minInterval: 1,
+        splitLine: { lineStyle: { color: GRID_LINE } },
+        axisLabel: { fontSize: 12, color: AXIS_TEXT },
+      },
+      series: [
+        {
+          name: "Women",
+          type: "bar",
+          stack: "gender",
+          barMaxWidth: 22,
+          itemStyle: { color: "#7C5CD6" },
+          data: ageItems.map((b) => b.female?.value ?? 0),
+        },
+        {
+          name: "Men",
+          type: "bar",
+          stack: "gender",
+          barMaxWidth: 22,
+          itemStyle: { color: "#C26504", borderRadius: [4, 4, 0, 0] },
+          data: ageItems.map((b) => b.male?.value ?? 0),
+          label: {
+            show: true,
+            position: "top",
+            color: "#173456",
+            fontSize: 11,
+            fontWeight: 700,
+            formatter: (p) => String(ageItems[p.dataIndex]?.value ?? 0),
+          },
+          labelLayout: { hideOverlap: true },
+        },
+      ],
+    }),
+    [ageItems]
+  );
+
+  const renderExpandedContent = () => {
+    if (!expandedPanel) return null;
+    if (expandedPanel === "map") {
+      const distItems = data.districts?.items || [];
+      return (
+        <div className="ov-modal-split">
+          <div className="ov-modal-chart">
+            <UgandaMapCard
+              districtsData={data.districts}
+              selectedDistrict={filters.district || ""}
+              onSelectDistrict={toggleDistrict}
+              loading={loading}
+              headerAction={<ExpandBtn title="Refugees by District" expanded onClick={() => setExpandedPanel(null)} />}
+            />
+          </div>
+          <div className="ov-modal-table-wrap">
+            <h4>District Counts</h4>
+            <table className="ov-modal-table">
+              <thead>
+                <tr><th>District</th><th>Count</th></tr>
+              </thead>
+              <tbody>
+                {distItems.map((d) => (
+                  <tr key={d.district}>
+                    <td>{displayDistrictName(d.district)}</td>
+                    <td>{formatDistrictCount(d)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      );
+    }
+
+    const configs = {
+      legal: {
+        title: "Legal Status",
+        option: legalOption,
+        rows: legalItems.map((i) => [formatCodeLabel(i.label), fmtCell(i), fmtPct(i, totalReg)]),
+        cols: ["Status", "Count", "%"],
+      },
+      age: {
+        title: "Age Distribution",
+        option: ageOption,
+        rows: ageItems.map((i) => [i.label, fmtCell(i), fmtPct(i, totalReg)]),
+        cols: ["Age Band", "Count", "%"],
+      },
+      insights: {
+        title: "Registry insights, % of registered",
+        option: insightsOption,
+        rows: insightsData.map((r) => [r.label, fmtCell(r.cell), `${pctNum(r.cell, totalReg)}%`]),
+        cols: ["Indicator", "Count", "%"],
+      },
+      household: {
+        title: "Household Composition",
+        option: hhBucketsOption,
+        rows: [
+          ...hhGauges.map((g) => [`Part of household: ${g.label}`, fmtCell(g.cell), `${g.pct}%`]),
+          ...hhBuckets.map((b) => [`Size ${b.label}`, fmtCell(b), ""]),
+        ],
+        cols: ["Category / Size", "Count", "%"],
+      },
+      origin: {
+        title: "Country of Origin",
+        option: originRadarOption,
+        rows: countryItems.map((i) => [formatCodeLabel(i.label), fmtCell(i), fmtPct(i, totalReg)]),
+        cols: ["Origin", "Count", "%"],
+      },
+      gender: {
+        title: "Gender & Age Profile",
+        option: genderStackedOption,
+        rows: ageItems.map((b) => [b.label, fmtCell(b.female), fmtCell(b.male), fmtCell(b)]),
+        cols: ["Age Band", "Women", "Men", "Total"],
+      },
+    };
+    const cfg = configs[expandedPanel];
+    if (!cfg) return null;
+    return (
+      <div className="ov-modal-split">
+        <div className="ov-modal-chart">
+          <EChartCard
+            title={cfg.title}
+            loading={loading}
+            isEmpty={false}
+            option={cfg.option}
+            headerAction={<ExpandBtn title={cfg.title} expanded onClick={() => setExpandedPanel(null)} />}
+          />
+        </div>
+        <div className="ov-modal-table-wrap">
+          <h4>Summary Data</h4>
+          <table className="ov-modal-table">
+            <thead>
+              <tr>{cfg.cols.map((c) => <th key={c}>{c}</th>)}</tr>
+            </thead>
+            <tbody>
+              {cfg.rows.map((r, idx) => (
+                <tr key={idx}>{r.map((cell, ci) => <td key={ci}>{cell}</td>)}</tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    );
+  };
 
   return (
-    <div className="ov-shell" ref={captureRef}>
-      <aside className={`ov-sidebar ${mobileFiltersOpen ? "is-open" : ""}`} aria-label="Registry Filters Sidebar">
+    <div className={`ov-shell ${sidebarExpanded ? "is-side-open" : "is-side-rail"}`}>
+      <aside
+        className={`ov-sidebar ${sidebarExpanded ? "is-expanded" : "is-collapsed"}`}
+        aria-label="Registry Filters Sidebar"
+        onMouseEnter={handleSideMouseEnter}
+        onMouseLeave={handleSideMouseLeave}
+        onMouseDown={() => { pointerDownInsideSide.current = true; }}
+        onMouseUp={() => { pointerDownInsideSide.current = false; }}
+        onFocus={() => dispatchSide({ type: "FOCUS_IN" })}
+        onBlur={(e) => {
+          if (!e.currentTarget.contains(e.relatedTarget)) {
+            dispatchSide({ type: "FOCUS_OUT" });
+            dispatchSide({ type: "SELECT_CLOSE" });
+          }
+        }}
+      >
         <div className="ov-side-top">
           <div className="ov-side-brand">
             <img src="/uganda-flag.png" alt="Uganda flag mark" width="38" height="19" className="ov-side-flag" />
-            <div>
+            <div className="ov-side-brand-text">
               <div className="ov-side-title">Registry Uganda</div>
               <div className="ov-side-sub">Staff Analytics</div>
             </div>
@@ -294,12 +817,19 @@ export default function OverviewDashboard() {
           <button
             type="button"
             className="ov-menu-toggle"
-            aria-expanded={mobileFiltersOpen}
+            aria-expanded={sidebarExpanded}
             aria-controls="ov-sidebar-filters"
-            onClick={() => setMobileFiltersOpen((v) => !v)}
+            onClick={() => dispatchSide({ type: "TOGGLE_PIN" })}
           >
-            {mobileFiltersOpen ? "Close" : `Filters (${activeFilterCount})`}
+            {sidebarExpanded ? "Close" : `Filters (${activeFilterCount})`}
           </button>
+        </div>
+
+        <div className="ov-rail-indicator" aria-hidden={sidebarExpanded}>
+          <svg viewBox="0 0 20 20" width="20" height="20" className="ov-rail-funnel" aria-hidden="true">
+            <path fill="currentColor" d="M2 3h16l-6 7.2V16l-4 2v-7.8L2 3Z" />
+          </svg>
+          <span className="ov-rail-badge">{activeFilterCount}</span>
         </div>
 
         <section id="ov-sidebar-filters" className="ov-side-filters" aria-label="Registry Filters">
@@ -309,12 +839,12 @@ export default function OverviewDashboard() {
           </div>
 
           <div className="ov-side-filter-stack">
-            <OvSelect id="ov-legal" label="Legal status" value={filters.legal_status || ""} options={filtersMeta?.legal_status || []} onChange={(v) => setFilter("legal_status", v)} />
-            <OvSelect id="ov-origin" label="Country of origin" value={filters.country_of_origin || ""} options={filtersMeta?.country_of_origin || []} onChange={(v) => setFilter("country_of_origin", v)} />
-            <OvSelect id="ov-gender" label="Gender" value={filters.gender || ""} options={filtersMeta?.gender || []} onChange={(v) => setFilter("gender", v)} />
-            <OvSelect id="ov-uasc" label="UASC status" value={filters.uasc_status || ""} options={filtersMeta?.uasc_status || []} onChange={(v) => setFilter("uasc_status", v)} />
-            <OvSelect id="ov-hh" label="Part of household" value={filters.has_household || ""} options={filtersMeta?.has_household || []} onChange={(v) => setFilter("has_household", v)} />
-            <OvSelect id="ov-rec" label="Record status" value={filters.record_status || ""} options={filtersMeta?.record_status || []} onChange={(v) => setFilter("record_status", v)} />
+            <OvSelect id="ov-legal" label="Legal status" value={filters.legal_status || ""} options={filtersMeta?.legal_status || []} onChange={(v) => setFilter("legal_status", v)} onSelectOpen={() => dispatchSide({ type: "SELECT_OPEN" })} onSelectClose={() => dispatchSide({ type: "SELECT_CLOSE" })} />
+            <OvSelect id="ov-origin" label="Country of origin" value={filters.country_of_origin || ""} options={filtersMeta?.country_of_origin || []} onChange={(v) => setFilter("country_of_origin", v)} onSelectOpen={() => dispatchSide({ type: "SELECT_OPEN" })} onSelectClose={() => dispatchSide({ type: "SELECT_CLOSE" })} />
+            <OvSelect id="ov-gender" label="Gender" value={filters.gender || ""} options={filtersMeta?.gender || []} onChange={(v) => setFilter("gender", v)} onSelectOpen={() => dispatchSide({ type: "SELECT_OPEN" })} onSelectClose={() => dispatchSide({ type: "SELECT_CLOSE" })} />
+            <OvSelect id="ov-uasc" label="UASC status" value={filters.uasc_status || ""} options={filtersMeta?.uasc_status || []} onChange={(v) => setFilter("uasc_status", v)} onSelectOpen={() => dispatchSide({ type: "SELECT_OPEN" })} onSelectClose={() => dispatchSide({ type: "SELECT_CLOSE" })} />
+            <OvSelect id="ov-hh" label="Part of household" value={filters.has_household || ""} options={filtersMeta?.has_household || []} onChange={(v) => setFilter("has_household", v)} onSelectOpen={() => dispatchSide({ type: "SELECT_OPEN" })} onSelectClose={() => dispatchSide({ type: "SELECT_CLOSE" })} />
+            <OvSelect id="ov-rec" label="Record status" value={filters.record_status || ""} options={filtersMeta?.record_status || []} onChange={(v) => setFilter("record_status", v)} onSelectOpen={() => dispatchSide({ type: "SELECT_OPEN" })} onSelectClose={() => dispatchSide({ type: "SELECT_CLOSE" })} />
           </div>
 
           <div className="ov-side-filter-actions">
@@ -339,6 +869,25 @@ export default function OverviewDashboard() {
           <div className="ov-side-meta">Data as of {asOf} · Fictional demo data</div>
           <span className="ov-role-chip">Staff Registrar</span>
         </div>
+
+        <button
+          type="button"
+          className="ov-pin-btn"
+          aria-pressed={sideState.pinned}
+          title={sideState.pinned ? "Unpin sidebar" : "Pin sidebar open"}
+          aria-label={sideState.pinned ? "Unpin sidebar" : "Pin sidebar open"}
+          onClick={() => dispatchSide({ type: "TOGGLE_PIN" })}
+        >
+          {sideState.pinned ? (
+            <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+              <path fill="currentColor" d="M10.5 3.5 6 8l4.5 4.5-1.1 1.1L3.8 8l5.6-5.6 1.1 1.1Z" />
+            </svg>
+          ) : (
+            <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+              <path fill="currentColor" d="M5.5 3.5 10 8l-4.5 4.5 1.1 1.1L12.2 8 6.6 2.4 5.5 3.5Z" />
+            </svg>
+          )}
+        </button>
       </aside>
 
       <div className="ov-main-wrap">
@@ -356,17 +905,6 @@ export default function OverviewDashboard() {
               <p className="ov-header-sub">
                 Uganda Refugee Registry &amp; Protection Analytics
               </p>
-            </div>
-            <div className="ov-header-actions">
-              <button type="button" className="ov-btn" onClick={handleBack} aria-label="Back">
-                ← Back
-              </button>
-              <button type="button" className="ov-btn" onClick={handleExportCsv} aria-label="Export CSV">
-                Export CSV
-              </button>
-              <button type="button" className="ov-btn" onClick={handleScreenshot} aria-label="Take Screenshot">
-                Screenshot
-              </button>
             </div>
           </div>
         </header>
@@ -390,319 +928,177 @@ export default function OverviewDashboard() {
                   <span className="ov-kpi-label">{c.label}</span>
                   {c.small && <span className="ov-small-flag" title="Small group under 5">&lt;5</span>}
                 </div>
-                <div className="ov-kpi-value">{loading ? "…" : c.value}</div>
+                <div className="ov-kpi-mid">
+                  <div className="ov-kpi-value">{loading ? "…" : c.value}</div>
+                  {c.ringPct !== undefined && <MiniRing pct={c.ringPct} color={c.ringColor} />}
+                </div>
                 <div className="ov-kpi-sub">{c.sub}</div>
               </article>
             ))}
           </section>
 
           <div className="ov-rows-grid">
-            {/* Column 1-3, Row 1 */}
-            <EChartCard
-              title="Legal Status"
-              loading={loading}
-              isEmpty={!legalItems.length}
-              option={{
-                tooltip: { trigger: "item", formatter: "{b}: {c} ({d}%)" },
-                legend: {
-                  bottom: 0,
-                  left: "center",
-                  itemWidth: 10,
-                  itemHeight: 10,
-                  itemGap: 10,
-                  textStyle: { fontSize: 12, color: "#173456" },
-                },
-                series: [
-                  {
-                    type: "pie",
-                    center: ["50%", "36%"],
-                    radius: ["36%", "58%"],
-                    label: { show: false },
-                    labelLine: { show: false },
-                    data: legalItems.map((i, idx) => ({
-                      name: formatCodeLabel(i.label),
-                      value: i.value ?? 0,
-                      itemStyle: {
-                        color: LEGAL_STATUS_COLORS[i.label] || CAT_PALETTE[idx % CAT_PALETTE.length],
-                      },
-                    })),
-                  },
-                ],
-              }}
-            />
+            {/* 1. Legal Status (ring gauge + pill legend) */}
+            <section className="card ov-card" aria-label="Legal Status">
+              <div className="ov-card-head">
+                <h3>Legal Status</h3>
+                <ExpandBtn title="Legal Status" onClick={(e) => openPanel("legal", e)} />
+              </div>
+              {loading ? (
+                <div className="empty-state" role="status">Loading…</div>
+              ) : !legalItems.length ? (
+                <div className="empty-state">No records match the selected filters.</div>
+              ) : (
+                <div className="ov-legal-wrap">
+                  <div className="ov-legal-gauge">
+                    <EChartCard title="" loading={false} isEmpty={false} option={legalOption} />
+                  </div>
+                  <div className="ov-pill-legend">
+                    {legalItems.map((i, idx) => (
+                      <span className="ov-pill" key={i.label}>
+                        <span
+                          className="ov-pill-dot"
+                          style={{ backgroundColor: LEGAL_STATUS_COLORS[i.label] || CAT_PALETTE[idx % CAT_PALETTE.length] }}
+                        />
+                        <span>{formatCodeLabel(i.label)}</span>
+                        <strong>{fmtCell(i)}</strong>
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </section>
 
+            {/* 2. Age Distribution (smooth gradient area) */}
             <EChartCard
               title="Age Distribution"
               loading={loading}
               isEmpty={!ageItems.length}
-              option={{
-                color: ["#DC4C3E"],
-                tooltip: { trigger: "axis" },
-                grid: { left: 36, right: 12, top: 24, bottom: 26 },
-                xAxis: {
-                  type: "category",
-                  data: ageItems.map((i) => i.label),
-                  axisLine: { lineStyle: { color: GRID_LINE } },
-                  axisTick: { show: false },
-                  axisLabel: { interval: 0, fontSize: 12, color: AXIS_TEXT },
-                },
-                yAxis: {
-                  type: "value",
-                  minInterval: 1,
-                  splitLine: { lineStyle: { color: GRID_LINE } },
-                  axisLabel: { fontSize: 12, color: AXIS_TEXT },
-                },
-                series: [
-                  {
-                    type: "bar",
-                    barMaxWidth: 22,
-                    itemStyle: { borderRadius: [4, 4, 0, 0] },
-                    data: ageItems.map((i) => i.value ?? 0),
-                    label: { show: true, position: "top", color: "#173456", fontSize: 12, fontWeight: 700 },
-                  },
-                ],
-              }}
+              option={ageOption}
+              headerAction={<ExpandBtn title="Age Distribution" onClick={(e) => openPanel("age", e)} />}
             />
 
+            {/* 3. Registry insights (rounded progress bars + chips) */}
             <EChartCard
               title="Registry insights, % of registered"
               loading={loading}
               isEmpty={!totalReg}
-              option={{
-                tooltip: {
-                  trigger: "axis",
-                  axisPointer: { type: "shadow" },
-                  formatter: (params) => {
-                    const p = params?.[0];
-                    if (!p) return "";
-                    const row = insightsData[p.dataIndex];
-                    const cnt = fmtCell(row?.cell);
-                    const flag = isSmallGroup(row?.cell) ? " (<5)" : "";
-                    return `${p.name}: ${p.value}% (${cnt}${flag})`;
-                  },
-                },
-                grid: { left: 102, right: 48, top: 8, bottom: 22 },
-                xAxis: {
-                  type: "value",
-                  max: 100,
-                  interval: 50,
-                  splitLine: { lineStyle: { color: GRID_LINE } },
-                  axisLabel: { formatter: "{value}%", fontSize: 12, color: AXIS_TEXT },
-                },
-                yAxis: {
-                  type: "category",
-                  inverse: true,
-                  axisLine: { show: false },
-                  axisTick: { show: false },
-                  data: insightsData.map((r) => r.label),
-                  axisLabel: { fontSize: 12, color: "#173456" },
-                },
-                series: [
-                  {
-                    type: "bar",
-                    barMaxWidth: 16,
-                    itemStyle: { borderRadius: [0, 4, 4, 0] },
-                    data: insightsData.map((r) => ({
-                      value: pctNum(r.cell, totalReg),
-                      itemStyle: { color: r.color },
-                    })),
-                    label: {
-                      show: true,
-                      position: "right",
-                      color: "#173456",
-                      fontSize: 12,
-                      fontWeight: 700,
-                      formatter: (p) => {
-                        const row = insightsData[p.dataIndex];
-                        return isSmallGroup(row?.cell) ? `${p.value}% (<5)` : `${p.value}%`;
-                      },
-                    },
-                  },
-                ],
-              }}
+              option={insightsOption}
+              headerAction={<ExpandBtn title="Registry insights, % of registered" onClick={(e) => openPanel("insights", e)} />}
             />
 
-            {/* Column 4, Rows 1-2: 29% Wide Uganda Map */}
+            {/* 4. Refugees by District (29% map panel) */}
             <UgandaMapCard
               districtsData={data.districts}
               selectedDistrict={filters.district || ""}
               onSelectDistrict={toggleDistrict}
               loading={loading}
+              headerAction={<ExpandBtn title="Refugees by District" onClick={(e) => openPanel("map", e)} />}
             />
 
-            {/* Column 1-3, Row 2 */}
+            {/* 5. Household Composition (3 small ring gauges + bucket columns) */}
             <section className="ov-card ov-hh-panel" aria-label="Household Composition">
               <div className="ov-card-head">
                 <h3>Household Composition</h3>
-                <div className="ov-hh-chips">
-                  <span className="ov-hh-chip">Avg {comp.avg_hh_size ? Number(comp.avg_hh_size).toFixed(1) : "—"}</span>
-                  <span className="ov-hh-chip">People {fmtCell(comp.total_hh_people)}</span>
+                <div className="ov-card-head-right">
+                  <div className="ov-hh-chips">
+                    <span className="ov-hh-chip">Avg {comp.avg_hh_size ? Number(comp.avg_hh_size).toFixed(1) : "—"}</span>
+                    <span className="ov-hh-chip">People {fmtCell(comp.total_hh_people)}</span>
+                  </div>
+                  <ExpandBtn title="Household Composition" onClick={(e) => openPanel("household", e)} />
                 </div>
               </div>
-              <div className="ov-hh-charts">
-                <EChartCard
-                  title=""
-                  loading={loading}
-                  isEmpty={!hhAnswerData.length}
-                  option={{
-                    tooltip: { trigger: "item", formatter: "{b}: {c} ({d}%)" },
-                    legend: {
-                      bottom: 0,
-                      left: "center",
-                      itemWidth: 9,
-                      itemHeight: 9,
-                      itemGap: 8,
-                      textStyle: { fontSize: 12, color: "#173456" },
-                    },
-                    series: [
-                      {
-                        type: "pie",
-                        center: ["50%", "36%"],
-                        radius: ["36%", "58%"],
-                        label: { show: false },
-                        data: hhAnswerData,
-                      },
-                    ],
-                  }}
-                />
-                <EChartCard
-                  title=""
-                  loading={loading}
-                  isEmpty={!hhBuckets.length}
-                  option={{
-                    color: ["#7C5CD6"],
-                    tooltip: {
-                      trigger: "axis",
-                      formatter: (params) => {
-                        const p = params?.[0];
-                        if (!p) return "";
-                        const b = hhBuckets[p.dataIndex];
-                        return `Size ${p.name}: ${p.value}${isSmallGroup(b) ? " (<5)" : ""}`;
-                      },
-                    },
-                    grid: { left: 28, right: 6, top: 20, bottom: 22 },
-                    xAxis: {
-                      type: "category",
-                      axisLine: { lineStyle: { color: GRID_LINE } },
-                      axisTick: { show: false },
-                      data: hhBuckets.map((b) => b.label),
-                      axisLabel: { interval: 0, fontSize: 12, color: AXIS_TEXT },
-                    },
-                    yAxis: {
-                      type: "value",
-                      minInterval: 1,
-                      splitLine: { lineStyle: { color: GRID_LINE } },
-                      axisLabel: { fontSize: 12, color: AXIS_TEXT },
-                    },
-                    series: [
-                      {
-                        type: "bar",
-                        barMaxWidth: 16,
-                        itemStyle: { borderRadius: [4, 4, 0, 0] },
-                        data: hhBuckets.map((b) => b.value ?? 0),
-                        label: {
-                          show: true,
-                          position: "top",
-                          color: "#173456",
-                          fontSize: 12,
-                          fontWeight: 700,
-                          formatter: (p) => {
-                            const b = hhBuckets[p.dataIndex];
-                            return isSmallGroup(b) ? `${p.value}*` : `${p.value}`;
-                          },
-                        },
-                      },
-                    ],
-                  }}
-                />
-              </div>
-            </section>
-
-            <EChartCard
-              title="Country of Origin"
-              loading={loading}
-              isEmpty={!countryItems.length}
-              option={{
-                tooltip: { trigger: "axis" },
-                grid: { left: 96, right: 32, top: 8, bottom: 20 },
-                xAxis: {
-                  type: "value",
-                  minInterval: 1,
-                  splitLine: { lineStyle: { color: GRID_LINE } },
-                  axisLabel: { fontSize: 12, color: AXIS_TEXT },
-                },
-                yAxis: {
-                  type: "category",
-                  inverse: true,
-                  axisLine: { show: false },
-                  axisTick: { show: false },
-                  data: countryItems.map((i) => formatCodeLabel(i.label)),
-                  axisLabel: { fontSize: 12, color: "#173456" },
-                },
-                series: [
-                  {
-                    type: "bar",
-                    barMaxWidth: 16,
-                    itemStyle: { borderRadius: [0, 4, 4, 0] },
-                    data: countryItems.map((i) => ({
-                      value: i.value ?? 0,
-                      itemStyle: { color: i.label === "UNKNOWN" ? NEUTRAL_SLATE : "#B08B4F" },
-                    })),
-                    label: { show: true, position: "right", color: "#173456", fontSize: 12, fontWeight: 700 },
-                  },
-                ],
-              }}
-            />
-
-            <section className="ov-card" aria-label="Gender and Age Profile">
-              <h3>Gender &amp; Age Profile</h3>
-              <div className="ov-split-wrap">
-                <div className="ov-split-labels">
-                  <span>Women {femalePct}% ({fmtCell(k.female_count)})</span>
-                  <span>Men {malePct}% ({fmtCell(k.male_count)})</span>
-                </div>
-                <div className="ov-split-bar" role="img" aria-label={`Women ${femalePct} percent, Men ${malePct} percent`}>
-                  <div className="ov-split-f" style={{ width: `${femalePct}%` }} />
-                  <div className="ov-split-m" style={{ width: `${malePct}%` }} />
-                </div>
-              </div>
-              <table className="ov-age-table">
-                <thead>
-                  <tr>
-                    <th>Age</th>
-                    <th>F</th>
-                    <th>M</th>
-                    <th>Total</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {ageItems.map((b) => (
-                    <tr key={b.label}>
-                      <td>{b.label}</td>
-                      <td>{fmtCell(b.female)}</td>
-                      <td>{fmtCell(b.male)}</td>
-                      <td><strong>{fmtCell(b)}</strong></td>
-                    </tr>
+              <div className="ov-hh-body">
+                <div className="ov-hh-gauges">
+                  {hhGauges.map((g) => (
+                    <div className="ov-hh-gauge-item" key={g.label} title={`${g.label}: ${fmtCell(g.cell)} (${g.pct}%)`}>
+                      <div className="ov-hh-ring-wrap">
+                        <MiniRing pct={g.pct} color={g.color} size={42} />
+                        <span className="ov-hh-ring-pct">{Math.round(g.pct)}%</span>
+                      </div>
+                      <span className="ov-hh-gauge-label">{g.label}</span>
+                    </div>
                   ))}
-                </tbody>
-              </table>
+                </div>
+                <div className="ov-hh-cols">
+                  <EChartCard title="" loading={loading} isEmpty={!hhBuckets.length} option={hhBucketsOption} />
+                </div>
+              </div>
             </section>
+
+            {/* 6. Country of Origin (radar spread chart + compact legend) */}
+            <section className="card ov-card" aria-label="Country of Origin">
+              <div className="ov-card-head">
+                <h3>Country of Origin</h3>
+                <ExpandBtn title="Country of Origin" onClick={(e) => openPanel("origin", e)} />
+              </div>
+              {loading ? (
+                <div className="empty-state" role="status">Loading…</div>
+              ) : !countryItems.length ? (
+                <div className="empty-state">No records match the selected filters.</div>
+              ) : (
+                <div className="ov-origin-wrap">
+                  <EChartCard title="" loading={false} isEmpty={false} option={originRadarOption} />
+                </div>
+              )}
+            </section>
+
+            {/* 7. Gender & Age Profile (stacked columns + Women % ring gauge) */}
+            <EChartCard
+              title="Gender & Age Profile"
+              loading={loading}
+              isEmpty={!ageItems.length}
+              option={genderStackedOption}
+              headerExtra={
+                <span className="ov-gender-chip" title={`Women ${femalePct}% (${fmtCell(k.female_count)})`}>
+                  <MiniRing pct={femalePct} color="#7C5CD6" size={22} />
+                  <span>{femalePct}% W</span>
+                </span>
+              }
+              headerAction={<ExpandBtn title="Gender & Age Profile" onClick={(e) => openPanel("gender", e)} />}
+            />
           </div>
 
           <footer className="ov-footer">
             Goal: Aggregates only (no names, internal/functional IDs, or account numbers) · Groups under 5 flagged (&lt;5) · Fictional demo data · Boundaries: geoBoundaries gbOpen UGA (CC BY 4.0) · Data as of {asOf}
           </footer>
         </main>
+
+        {expandedPanel && (
+          <div
+            className="ov-modal-backdrop"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Expanded chart view"
+            onClick={(e) => {
+              if (e.target === e.currentTarget) setExpandedPanel(null);
+            }}
+          >
+            <div className="ov-modal-card" ref={modalRef}>
+              {renderExpandedContent()}
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );
 }
 
-function OvSelect({ id, label, value, options, onChange }) {
+function OvSelect({ id, label, value, options, onChange, onSelectOpen, onSelectClose }) {
   return (
     <div className="ov-filter-field">
       <label htmlFor={id}>{label}</label>
-      <select id={id} value={value} onChange={(e) => onChange(e.target.value)}>
+      <select
+        id={id}
+        value={value}
+        onMouseDown={onSelectOpen}
+        onFocus={onSelectOpen}
+        onBlur={onSelectClose}
+        onChange={(e) => {
+          onChange(e.target.value);
+          onSelectClose();
+        }}
+      >
         <option value="">All</option>
         {options.map((opt) => (
           <option key={opt} value={opt}>

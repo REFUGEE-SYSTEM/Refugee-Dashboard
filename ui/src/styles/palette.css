@@ -8,9 +8,9 @@
   --blue-50: #eff6ff;
 
   /* Surfaces & Ink (WCAG AA verified >= 4.5:1) */
-  --bg-page: #f4f7fc;
+  --bg-page: #f0f5fa;
   --bg-card: #ffffff;
-  --border-subtle: #e5e7eb;
+  --border-subtle: #e2e8f0;
   --grid-line: #e5e7eb;
   --text-primary: #173456;
   --text-muted: #4a607a;
@@ -21,31 +21,35 @@
   --ug-red: #d90000;
 
   /* Candidate A: Warm Complement Non-Blue Palette (all >= 3:1 vs white) */
-  --cat-emerald: #1f9d6b;
+  --cat-emerald: #178559;
   --cat-coral: #dc4c3e;
-  --cat-amber: #d97706;
+  --cat-amber: #c26504;
   --cat-violet: #7c5cd6;
   --cat-rose: #d1457f;
-  --cat-sand: #b08b4f;
+  --cat-sand: #8a6a2c;
   --cat-olive: #6b7f2a;
   --cat-crimson: #9e2a2b;
   --cat-slate: #64748b;
 
-  /* Highlighted District Colours (CVD-checked, >= 3:1 vs white) */
-  --dist-isingiro: #d97706;
+  /* Highlighted District Colours (>= 3:1 vs #EDF4F6 no-records tint) */
+  --dist-isingiro: #c26504;
   --dist-adjumani: #7c5cd6;
-  --dist-yumbe: #1f9d6b;
+  --dist-yumbe: #178559;
   --dist-madi-okollo: #d1457f;
-  --dist-terego: #b08b4f;
+  --dist-terego: #8a6a2c;
   --dist-kiryandongo: #9e2a2b;
-  --dist-other: #a8a29e;
-  --dist-none: #eef0f2;
+
+  /* Map Tint Set A (Warm 3-step for other districts + pale cool for no records) */
+  --map-other-1: #f3e3c3;
+  --map-other-2: #e8cc98;
+  --map-other-3: #ddb570;
+  --map-none: #edf4f6;
 
   /* 6 Non-Blue KPI Tinted Card Tokens (accent >= 3:1, ink >= 4.5:1) */
   --kpi-emerald-bg: #ecfdf5;
   --kpi-emerald-border: #a7f3d0;
   --kpi-emerald-ink: #065f46;
-  --kpi-emerald-accent: #1f9d6b;
+  --kpi-emerald-accent: #178559;
 
   --kpi-olive-bg: #f7fee7;
   --kpi-olive-border: #d9f99d;
@@ -55,7 +59,7 @@
   --kpi-amber-bg: #fffbeb;
   --kpi-amber-border: #fde68a;
   --kpi-amber-ink: #92400e;
-  --kpi-amber-accent: #d97706;
+  --kpi-amber-accent: #c26504;
 
   --kpi-violet-bg: #f5f3ff;
   --kpi-violet-border: #ddd6fe;
@@ -65,7 +69,7 @@
   --kpi-sand-bg: #fefce8;
   --kpi-sand-border: #fef08a;
   --kpi-sand-ink: #713f12;
-  --kpi-sand-accent: #b08b4f;
+  --kpi-sand-accent: #8a6a2c;
 
   --kpi-rose-bg: #fdf2f8;
   --kpi-rose-border: #fbcfe8;

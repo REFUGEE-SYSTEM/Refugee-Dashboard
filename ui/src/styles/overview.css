@@ -7,17 +7,24 @@
   font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
 }
 
-/* ---------------- Sidebar = Filters ---------------- */
+/* ---------------- Hover-Rail Sidebar with Pin ---------------- */
 .ov-sidebar {
-  width: 280px;
+  position: relative;
+  width: 64px;
   flex-shrink: 0;
   background: linear-gradient(180deg, var(--blue-900) 0%, var(--blue-800) 100%);
   color: #ffffff;
-  padding: 14px;
+  padding: 12px 10px;
   display: flex;
   flex-direction: column;
   gap: 12px;
-  overflow-y: auto;
+  transition: width 200ms ease;
+  z-index: 15;
+}
+
+.ov-sidebar.is-expanded {
+  width: 280px;
+  padding: 14px;
 }
 
 .ov-side-top {
@@ -31,7 +38,7 @@
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 2px 4px;
+  min-width: 0;
 }
 
 .ov-side-flag {
@@ -53,6 +60,63 @@
   color: #dbeafe;
 }
 
+.ov-sidebar.is-collapsed .ov-side-brand-text,
+.ov-sidebar.is-collapsed .ov-side-filters,
+.ov-sidebar.is-collapsed .ov-side-bottom {
+  display: none;
+}
+
+.ov-rail-indicator {
+  margin-top: 10px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  color: #dbeafe;
+}
+
+.ov-sidebar.is-expanded .ov-rail-indicator {
+  display: none;
+}
+
+.ov-rail-badge {
+  min-width: 22px;
+  height: 22px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--blue-700);
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.ov-pin-btn {
+  position: absolute;
+  top: 53%;
+  right: -14px;
+  transform: translateY(-50%);
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  border: 2px solid #ffffff;
+  background: var(--blue-800);
+  color: #ffffff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  box-shadow: 0 2px 6px rgba(15, 47, 99, 0.25);
+  z-index: 20;
+}
+
+.ov-pin-btn:hover {
+  background: var(--blue-700);
+}
+
 .ov-menu-toggle {
   display: none;
   border: 1px solid rgba(255, 255, 255, 0.35);
@@ -69,6 +133,8 @@
   display: flex;
   flex-direction: column;
   gap: 8px;
+  overflow-y: auto;
+  min-height: 0;
 }
 
 .ov-side-filters-head {
@@ -107,6 +173,7 @@
   font-size: 12px;
   font-weight: 600;
   margin-bottom: 2px;
+  display: block;
 }
 
 .ov-sidebar .ov-filter-field select {
@@ -141,31 +208,26 @@
   background: rgba(255, 255, 255, 0.18);
 }
 
-.ov-nav-item:focus-visible,
+.ov-btn-primary {
+  border: 1px solid var(--blue-700);
+  background: var(--blue-700);
+  color: #ffffff;
+  padding: 6px 11px;
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
 .ov-menu-toggle:focus-visible,
-.ov-btn:focus-visible,
+.ov-pin-btn:focus-visible,
+.ov-expand-btn:focus-visible,
 .ov-btn-primary:focus-visible,
-.ov-btn-secondary:focus-visible,
+.ov-btn-side-clear:focus-visible,
 .ov-chip-clear:focus-visible,
 .ov-filter-field select:focus-visible {
   outline: 3px solid var(--ug-gold);
   outline-offset: 2px;
-}
-
-.ov-nav-item.is-disabled {
-  opacity: 0.78;
-  cursor: not-allowed;
-}
-
-.ov-soon-badge {
-  font-size: 11px;
-  font-weight: 700;
-  padding: 2px 6px;
-  border-radius: 999px;
-  background: rgba(252, 220, 4, 0.2);
-  color: #fef08a;
-  border: 1px solid rgba(252, 220, 4, 0.45);
-  white-space: nowrap;
 }
 
 .ov-side-bottom {
@@ -216,8 +278,9 @@
   border: 1px solid rgba(255, 255, 255, 0.25);
 }
 
-/* ---------------- Main Wrap & Slim Header ---------------- */
+/* ---------------- Main Wrap & Clean Header ---------------- */
 .ov-main-wrap {
+  position: relative;
   flex: 1;
   min-width: 0;
   min-height: 0;
@@ -227,7 +290,7 @@
 
 .ov-header {
   position: relative;
-  height: clamp(86px, 10vh, 96px);
+  height: clamp(78px, 9vh, 88px);
   flex-shrink: 0;
   padding: 10px 18px;
   overflow: hidden;
@@ -264,7 +327,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 14px;
-  padding-right: clamp(270px, 22vw, 340px);
+  padding-right: clamp(220px, 18vw, 290px);
 }
 
 .ov-header-left {
@@ -291,29 +354,6 @@
   text-overflow: ellipsis;
 }
 
-.ov-header-actions {
-  display: flex;
-  flex-wrap: nowrap;
-  gap: 8px;
-  flex-shrink: 0;
-}
-
-.ov-btn {
-  border: 1px solid rgba(255, 255, 255, 0.35);
-  background: rgba(15, 47, 99, 0.65);
-  color: #ffffff;
-  padding: 6px 11px;
-  border-radius: 7px;
-  font-size: 12px;
-  font-weight: 600;
-  cursor: pointer;
-  white-space: nowrap;
-}
-
-.ov-btn:hover {
-  background: rgba(255, 255, 255, 0.22);
-}
-
 .ov-uganda-stripe {
   display: grid;
   grid-template-columns: 1fr 1fr 1fr;
@@ -331,105 +371,38 @@
   min-height: 0;
   padding: 10px 14px 8px;
   display: grid;
-  grid-template-rows: clamp(78px, 9.5vh, 88px) minmax(0, 1fr) auto;
+  grid-template-rows: clamp(82px, 10vh, 92px) minmax(0, 1fr) auto;
   gap: 10px;
 }
 
 .ov-error {
   grid-column: 1 / -1;
-  background: var(--kpi-red-bg);
-  color: var(--kpi-red-ink);
-  border: 1px solid var(--kpi-red-border);
+  background: #fef2f2;
+  color: #991b1b;
+  border: 1px solid #fecaca;
   padding: 6px 12px;
   border-radius: 8px;
   font-size: 12px;
-}
-
-/* ---------------- Compact Filter Bar ---------------- */
-.ov-filter-bar {
-  background: var(--bg-card);
-  border: 1px solid var(--border-subtle);
-  border-radius: 10px;
-  padding: 6px 10px;
-  display: flex;
-  align-items: flex-end;
-  gap: 10px;
-  box-shadow: 0 1px 2px rgba(15, 47, 99, 0.04);
-}
-
-.ov-filter-grid {
-  flex: 1;
-  display: grid;
-  grid-template-columns: repeat(6, minmax(110px, 1fr));
-  gap: 8px;
-}
-
-.ov-filter-field label {
-  display: block;
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--text-muted);
-  margin-bottom: 2px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.ov-filter-field select {
-  width: 100%;
-  padding: 5px 7px;
-  border: 1px solid var(--border-subtle);
-  border-radius: 6px;
-  background: #ffffff;
-  color: var(--text-primary);
-  font-size: 12px;
-}
-
-.ov-filter-actions {
-  display: flex;
-  gap: 6px;
-  flex-shrink: 0;
-}
-
-.ov-btn-secondary {
-  border: 1px solid var(--border-subtle);
-  background: #ffffff;
-  color: var(--text-primary);
-  padding: 6px 11px;
-  border-radius: 6px;
-  font-size: 12px;
-  font-weight: 600;
-  cursor: pointer;
-}
-
-.ov-btn-primary {
-  border: 1px solid var(--blue-700);
-  background: var(--blue-700);
-  color: #ffffff;
-  padding: 6px 11px;
-  border-radius: 6px;
-  font-size: 12px;
-  font-weight: 600;
-  cursor: pointer;
 }
 
 /* ---------------- Row 1: 6 KPI Cards ---------------- */
 .ov-kpi-grid {
   display: grid;
   grid-template-columns: repeat(6, minmax(0, 1fr));
-  gap: 8px;
+  gap: 10px;
   height: 100%;
 }
 
 .ov-kpi {
-  border-radius: 10px;
-  padding: 8px 11px;
+  border-radius: 14px;
+  padding: 8px 12px;
   border: 1px solid var(--border-subtle);
   border-top-width: 3px;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
   min-width: 0;
+  box-shadow: 0 2px 8px rgba(15, 47, 99, 0.04);
 }
 
 .ov-kpi--emerald { background: var(--kpi-emerald-bg); border-color: var(--kpi-emerald-border); border-top-color: var(--kpi-emerald-accent); color: var(--kpi-emerald-ink); }
@@ -454,10 +427,21 @@
   text-overflow: ellipsis;
 }
 
+.ov-kpi-mid {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
 .ov-kpi-value {
-  font-size: clamp(20px, 2.5vh, 26px);
+  font-size: clamp(20px, 2.4vh, 25px);
   font-weight: 800;
   line-height: 1.05;
+}
+
+.ov-mini-ring {
+  flex-shrink: 0;
 }
 
 .ov-kpi-sub {
@@ -470,7 +454,6 @@
 
 .ov-small-flag {
   display: inline-block;
-  margin-left: 5px;
   padding: 1px 5px;
   border-radius: 999px;
   font-size: 11px;
@@ -489,6 +472,236 @@
   gap: 10px;
 }
 
+.ov-card,
+.ov-rows-grid .card {
+  background: var(--bg-card);
+  border: 1px solid var(--border-subtle);
+  border-radius: 16px;
+  padding: 14px;
+  margin: 0;
+  box-shadow: 0 2px 10px rgba(15, 47, 99, 0.05);
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.ov-card h3,
+.ov-rows-grid .card h3 {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text-primary);
+  line-height: 1.2;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ov-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+  flex-shrink: 0;
+}
+
+.ov-card-head-right {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.ov-expand-btn {
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  border: 1px solid var(--border-subtle);
+  background: #f8fafc;
+  color: var(--text-primary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.ov-expand-btn:hover {
+  background: #eff6ff;
+  border-color: #bfdbfe;
+}
+
+.ov-rows-grid .card .chart-box {
+  flex: 1;
+  min-height: 0;
+  height: 100% !important;
+  width: 100%;
+}
+
+.ov-rows-grid .card .empty-state {
+  flex: 1;
+  height: auto;
+  font-size: 12px;
+}
+
+/* ---------------- Legal Status Ring + Pills ---------------- */
+.ov-legal-wrap {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.ov-legal-gauge {
+  flex: 1;
+  min-height: 0;
+}
+
+.ov-legal-gauge .card {
+  border: none;
+  box-shadow: none;
+  padding: 0;
+  height: 100%;
+}
+
+.ov-pill-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 6px;
+  flex-shrink: 0;
+}
+
+.ov-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: #f8fafc;
+  border: 1px solid var(--border-subtle);
+  font-size: 11px;
+  color: var(--text-primary);
+}
+
+.ov-pill-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+/* ---------------- Household 3 Mini Gauges + Columns ---------------- */
+.ov-hh-panel .ov-card-head {
+  flex-wrap: wrap;
+  row-gap: 4px;
+}
+
+.ov-hh-chips {
+  display: flex;
+  gap: 4px;
+}
+
+.ov-hh-chip {
+  font-size: 10px;
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--kpi-emerald-bg);
+  color: var(--kpi-emerald-ink);
+  border: 1px solid var(--kpi-emerald-border);
+  white-space: nowrap;
+}
+
+.ov-hh-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.ov-hh-gauges {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.ov-hh-gauge-item {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  text-align: center;
+}
+
+.ov-hh-ring-wrap {
+  position: relative;
+  width: 42px;
+  height: 42px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.ov-hh-ring-pct {
+  position: absolute;
+  font-size: 10px;
+  font-weight: 800;
+  color: var(--text-primary);
+}
+
+.ov-hh-gauge-label {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-primary);
+  line-height: 1.1;
+}
+
+.ov-hh-cols {
+  flex: 1;
+  min-height: 0;
+}
+
+.ov-hh-cols .card {
+  border: none;
+  box-shadow: none;
+  padding: 0;
+  height: 100%;
+}
+
+/* ---------------- Country of Origin Radar ---------------- */
+.ov-origin-wrap {
+  flex: 1;
+  min-height: 0;
+}
+
+.ov-origin-wrap .card {
+  border: none;
+  box-shadow: none;
+  padding: 0;
+  height: 100%;
+}
+
+/* ---------------- Gender & Age Stacked ---------------- */
+.ov-gender-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--kpi-violet-ink);
+  background: var(--kpi-violet-bg);
+  border: 1px solid var(--kpi-violet-border);
+  padding: 1px 6px 1px 3px;
+  border-radius: 999px;
+}
+
+/* ---------------- Uganda Map Panel ---------------- */
 .ov-map-panel {
   grid-column: 4;
   grid-row: 1 / 3;
@@ -507,12 +720,50 @@
   text-overflow: ellipsis;
 }
 
+.ov-map-section-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-muted);
+  margin-bottom: 4px;
+  flex-shrink: 0;
+}
+
+.ov-map-pin-icon {
+  flex-shrink: 0;
+}
+
+.ov-map-section-rule {
+  flex: 1;
+  height: 1px;
+  background: var(--border-subtle);
+}
+
+.ov-chip-clear {
+  border: 1px solid var(--blue-600);
+  background: var(--blue-50);
+  color: var(--blue-800);
+  border-radius: 999px;
+  padding: 2px 8px;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
 .ov-map-body {
   flex: 1;
   min-height: 0;
   display: flex;
   flex-direction: column;
   gap: 6px;
+}
+
+.ov-map-box {
+  width: 100%;
+  flex: 1;
+  min-height: 0;
 }
 
 .ov-map-legend {
@@ -560,124 +811,16 @@
   border: 1px solid #cbd5e1;
 }
 
-/* ---------------- Household Charts Panel ---------------- */
-.ov-hh-panel .ov-card-head {
-  flex-wrap: wrap;
-  gap: 4px;
-}
-
-.ov-hh-chips {
-  display: flex;
-  gap: 4px;
+.ov-map-swatch-scale {
+  display: inline-flex;
+  gap: 1px;
   flex-shrink: 0;
 }
 
-.ov-hh-chip {
-  font-size: 10px;
-  font-weight: 700;
-  padding: 1px 6px;
-  border-radius: 999px;
-  background: var(--kpi-green-bg);
-  color: var(--kpi-green-ink);
-  border: 1px solid var(--kpi-green-border);
-  white-space: nowrap;
-}
-
-.ov-hh-charts {
-  flex: 1;
-  min-height: 0;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
-  gap: 6px;
-}
-
-.ov-hh-charts .card {
-  border: none;
-  box-shadow: none;
-  padding: 0;
-}
-
-.ov-hh-charts .card h3 {
-  display: none;
-}
-
-.ov-card,
-.ov-rows-grid .card {
-  background: var(--bg-card);
-  border: 1px solid var(--border-subtle);
-  border-radius: 10px;
-  padding: 14px;
-  margin: 0;
-  box-shadow: 0 1px 2px rgba(15, 47, 99, 0.04);
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-  min-width: 0;
-  overflow: hidden;
-}
-
-.ov-card h3,
-.ov-rows-grid .card h3 {
-  margin: 0 0 6px;
-  font-size: 13px;
-  font-weight: 700;
-  color: var(--text-primary);
-  flex-shrink: 0;
-  line-height: 1.2;
-}
-
-.ov-rows-grid .card .chart-box {
-  flex: 1;
-  min-height: 0;
-  height: 100% !important;
-  width: 100%;
-}
-
-.ov-rows-grid .card .empty-state {
-  flex: 1;
-  height: auto;
-  font-size: 12px;
-}
-
-.ov-card-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px;
-  margin-bottom: 4px;
-  flex-shrink: 0;
-}
-
-.ov-card-head h3 {
-  margin: 0;
-}
-
-.ov-chip-clear {
-  border: 1px solid var(--blue-600);
-  background: var(--blue-50);
-  color: var(--blue-800);
-  border-radius: 999px;
-  padding: 2px 8px;
-  font-size: 12px;
-  font-weight: 600;
-  cursor: pointer;
-}
-
-.ov-map-box {
-  width: 100%;
-  flex: 1;
-  min-height: 0;
-}
-
-.ov-map-notice {
-  background: var(--blue-50);
-  color: var(--blue-900);
-  border: 1px solid var(--blue-100);
-  border-radius: 6px;
-  padding: 4px 8px;
-  font-size: 12px;
-  margin-bottom: 4px;
-  flex-shrink: 0;
+.ov-map-swatch-scale span {
+  width: 6px;
+  height: 10px;
+  border-radius: 2px;
 }
 
 .ov-empty {
@@ -689,107 +832,93 @@
   font-size: 12px;
 }
 
-/* ---------------- Compact Lists & Tables ---------------- */
-.ov-kv-list {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
-  flex: 1;
-  min-height: 0;
-  gap: 2px;
-}
-
-.ov-kv-row {
+/* ---------------- Expanded Panel Modal ---------------- */
+.ov-modal-backdrop {
+  position: absolute;
+  inset: 0;
+  background: rgba(15, 47, 99, 0.45);
+  z-index: 40;
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 2px 0;
-  border-bottom: 1px solid var(--bg-page);
-  font-size: 12px;
-  color: var(--text-primary);
-  line-height: 1.25;
+  justify-content: center;
+  padding: 18px;
+  animation: ovFadeIn 180ms ease;
 }
 
-.ov-kv-row:last-child {
-  border-bottom: none;
-}
-
-.ov-kv-divider {
-  border-top: 1px solid var(--border-subtle);
-  padding-top: 4px;
-  margin-top: 2px;
-}
-
-.ov-kv-row strong {
-  white-space: nowrap;
-  font-weight: 700;
-}
-
-.ov-pct {
-  font-weight: 500;
-  color: var(--text-muted);
-}
-
-/* ---------------- Gender & Age Profile ---------------- */
-.ov-split-wrap {
-  margin-bottom: 6px;
-  flex-shrink: 0;
-}
-
-.ov-split-labels {
+.ov-modal-card {
+  width: 100%;
+  height: 100%;
+  background: #ffffff;
+  border-radius: 16px;
+  padding: 16px;
+  box-shadow: 0 18px 40px rgba(15, 47, 99, 0.25);
   display: flex;
-  justify-content: space-between;
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--text-primary);
-  margin-bottom: 3px;
+  flex-direction: column;
+  min-height: 0;
+  animation: ovScaleIn 180ms ease;
 }
 
-.ov-split-bar {
+.ov-modal-split {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1.8fr) minmax(240px, 0.8fr);
+  gap: 16px;
+}
+
+.ov-modal-chart {
+  min-height: 0;
   display: flex;
-  height: 10px;
-  border-radius: 999px;
-  overflow: hidden;
-  background: var(--bg-page);
+  flex-direction: column;
 }
 
-.ov-split-f {
-  background: var(--cat-violet);
+.ov-modal-chart .card,
+.ov-modal-chart .ov-map-panel {
+  flex: 1;
+  border: none;
+  box-shadow: none;
+  padding: 0;
 }
 
-.ov-split-m {
-  background: var(--cat-amber);
+.ov-modal-table-wrap {
+  border-left: 1px solid var(--border-subtle);
+  padding-left: 14px;
+  overflow-y: auto;
+  min-height: 0;
 }
 
-.ov-age-table {
+.ov-modal-table-wrap h4 {
+  margin: 0 0 8px;
+  font-size: 13px;
+  color: var(--text-primary);
+}
+
+.ov-modal-table {
   width: 100%;
   border-collapse: collapse;
   font-size: 12px;
-  flex: 1;
 }
 
-.ov-age-table th,
-.ov-age-table td {
+.ov-modal-table th,
+.ov-modal-table td {
   text-align: left;
-  padding: 2px 6px;
-  border-bottom: 1px solid var(--bg-page);
-  line-height: 1.25;
+  padding: 5px 6px;
+  border-bottom: 1px solid var(--border-subtle);
 }
 
-.ov-age-table th:not(:first-child),
-.ov-age-table td:not(:first-child) {
+.ov-modal-table th:not(:first-child),
+.ov-modal-table td:not(:first-child) {
   text-align: right;
 }
 
-.ov-age-table th {
-  font-size: 12px;
-  font-weight: 700;
-  color: var(--text-muted);
-  border-bottom: 1px solid var(--border-subtle);
+@keyframes ovFadeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes ovScaleIn {
+  from { opacity: 0; transform: scale(0.97); }
+  to { opacity: 1; transform: scale(1); }
 }
 
 /* ---------------- Footer ---------------- */
@@ -804,6 +933,15 @@
   text-overflow: ellipsis;
 }
 
+@media (prefers-reduced-motion: reduce) {
+  .ov-sidebar,
+  .ov-modal-backdrop,
+  .ov-modal-card {
+    transition: none;
+    animation: none;
+  }
+}
+
 /* ---------------- Responsive (< 1100px stacks & scrolls) ---------------- */
 @media (max-width: 1099px) {
   .ov-shell {
@@ -813,35 +951,28 @@
     overflow: visible;
   }
 
-  .ov-sidebar {
+  .ov-sidebar,
+  .ov-sidebar.is-expanded {
     width: 100%;
     padding: 10px 14px;
     gap: 10px;
     overflow: visible;
   }
 
+  .ov-pin-btn,
+  .ov-rail-indicator {
+    display: none;
+  }
+
   .ov-menu-toggle {
     display: inline-block;
   }
 
-  .ov-side-filters,
-  .ov-side-bottom {
-    display: none;
-  }
-
-  .ov-sidebar.is-open .ov-side-filters,
-  .ov-sidebar.is-open .ov-side-bottom {
-    display: flex;
-  }
-
-  .ov-header {
-    height: auto;
-    min-height: 86px;
+  .ov-sidebar.is-collapsed .ov-side-brand-text {
+    display: block;
   }
 
   .ov-header-row {
-    flex-direction: column;
-    align-items: flex-start;
     padding-right: 0;
   }
 
@@ -855,15 +986,6 @@
     flex-direction: column;
     gap: 12px;
     padding: 12px 14px;
-  }
-
-  .ov-filter-bar {
-    flex-direction: column;
-    align-items: stretch;
-  }
-
-  .ov-filter-grid {
-    grid-template-columns: repeat(2, minmax(120px, 1fr));
   }
 
   .ov-kpi-grid {
@@ -881,8 +1003,22 @@
   }
 
   .ov-rows-grid .card .chart-box,
-  .ov-map-box {
+  .ov-map-box,
+  .ov-legal-gauge,
+  .ov-origin-wrap,
+  .ov-hh-cols {
     min-height: 220px;
+  }
+
+  .ov-modal-split {
+    grid-template-columns: 1fr;
+  }
+
+  .ov-modal-table-wrap {
+    border-left: none;
+    border-top: 1px solid var(--border-subtle);
+    padding-left: 0;
+    padding-top: 10px;
   }
 
   .ov-footer {
@@ -891,10 +1027,6 @@
 }
 
 @media (max-width: 680px) {
-  .ov-filter-grid {
-    grid-template-columns: 1fr;
-  }
-
   .ov-kpi-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }

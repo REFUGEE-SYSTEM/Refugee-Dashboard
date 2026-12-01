@@ -76,6 +76,7 @@ class TestUiHeaderLogo(unittest.TestCase):
             "--bg-page", "--bg-card", "--text-primary", "--text-muted",
             "--cat-emerald", "--cat-coral", "--cat-amber", "--cat-violet",
             "--cat-rose", "--cat-sand", "--cat-olive", "--cat-crimson", "--cat-slate",
+            "--map-other-1", "--map-other-2", "--map-other-3", "--map-none",
             "--kpi-emerald-bg", "--kpi-emerald-ink",
             "--kpi-olive-bg", "--kpi-olive-ink",
             "--kpi-amber-bg", "--kpi-amber-ink",
@@ -85,12 +86,13 @@ class TestUiHeaderLogo(unittest.TestCase):
         ):
             self.assertIn(required, vars_map)
 
-        # Six district colours must be pairwise distinct and non-blue
+        # Six district colours must be pairwise distinct and >= 3:1 vs --map-none
         dist_colors = [
             vars_map[f"--dist-{k}"]
             for k in ("isingiro", "adjumani", "yumbe", "madi-okollo", "terego", "kiryandongo")
         ]
         self.assertEqual(len(set(dist_colors)), 6)
+        self.assertNotIn(vars_map["--map-none"].lower(), ("#ffffff", "#eef0f2", "#f3f4f6"))
 
         def rel_lum(hex_c):
             rgb = [int(hex_c[i:i + 2], 16) / 255.0 for i in (1, 3, 5)]
@@ -100,6 +102,9 @@ class TestUiHeaderLogo(unittest.TestCase):
         def ratio(c1, c2):
             l1, l2 = sorted([rel_lum(c1), rel_lum(c2)], reverse=True)
             return (l1 + 0.05) / (l2 + 0.05)
+
+        for dc in dist_colors:
+            self.assertGreaterEqual(ratio(dc, vars_map["--map-none"]), 3.0, f"District {dc} contrast vs map-none < 3:1")
 
         self.assertGreaterEqual(ratio("#ffffff", vars_map["--blue-900"]), 4.5)
         self.assertGreaterEqual(ratio("#ffffff", vars_map["--blue-800"]), 4.5)
@@ -118,7 +123,7 @@ class TestUiHeaderLogo(unittest.TestCase):
                 f"KPI {tone} accent contrast < 3:1",
             )
 
-    def test_dashboard_v4_sidebar_filters_map_and_titles(self):
+    def test_dashboard_v5_charts_expand_sidebar_and_clean_header(self):
         with open(os.path.join(ROOT, "ui", "index.html"), encoding="utf-8") as f:
             idx_html = f.read()
         self.assertIn("<title>Registered Dashboard</title>", idx_html)
@@ -129,22 +134,41 @@ class TestUiHeaderLogo(unittest.TestCase):
             ov_jsx = f.read()
         self.assertIn("Registered Dashboard", ov_jsx)
         self.assertIn("Registry Uganda", ov_jsx)
+        self.assertIn("With disability (WG)", ov_jsx)
         self.assertIn("Registry insights, % of registered", ov_jsx)
-        self.assertIn("filters active", ov_jsx)
+        self.assertIn("ov-pin-btn", ov_jsx)
+        self.assertIn("Escape", ov_jsx)
         for fid in ("ov-legal", "ov-origin", "ov-gender", "ov-uasc", "ov-hh", "ov-rec"):
             self.assertIn(fid, ov_jsx)
-        for removed in ("ov-filter-bar", ">Dashboard<", "Refugee Management System", "RMS Uganda", "Alerts", "Current Settlement"):
+        # 6 distinct chart styles
+        for marker in ('type: "gauge"', 'type: "line"', "showBackground: true", 'type: "radar"', 'stack: "gender"'):
+            self.assertIn(marker, ov_jsx)
+        # Expand buttons on all 7 panels
+        for title in (
+            "Legal Status",
+            "Age Distribution",
+            "Registry insights, % of registered",
+            "Refugees by District",
+            "Household Composition",
+            "Country of Origin",
+            "Gender & Age Profile",
+        ):
+            self.assertIn(f'ExpandBtn title="{title}"', ov_jsx)
+        for removed in ("html2canvas", "handleBack", "handleExportCsv", "handleScreenshot", "Export CSV", "Screenshot", "Persons with Disability (WG)", "ov-filter-bar", ">Dashboard<", "Refugee Management System", "RMS Uganda", "Alerts", "Current Settlement"):
             self.assertNotIn(removed, ov_jsx)
 
         with open(os.path.join(ROOT, "ui", "src", "components", "UgandaMapCard.jsx"), encoding="utf-8") as f:
             map_jsx = f.read()
         self.assertIn("Refugees by District", map_jsx)
+        self.assertIn("Uganda Map", map_jsx)
         self.assertIn("not mapped to a district", map_jsx)
         self.assertNotIn("Current Settlement", map_jsx)
 
         with open(os.path.join(ROOT, "ui", "src", "styles", "overview.css"), encoding="utf-8") as f:
             ov_css = f.read()
         self.assertIn("29%", ov_css)
+        self.assertIn("width: 64px", ov_css)
+        self.assertIn("width: 280px", ov_css)
 
     def test_single_page_overview_root_redirect_and_no_pbms_or_old_registry(self):
         with open(os.path.join(ROOT, "ui", "src", "App.jsx"), encoding="utf-8") as f:
