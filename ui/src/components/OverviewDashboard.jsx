@@ -422,7 +422,7 @@ export default function OverviewDashboard() {
     () => ({
       color: ["#DC4C3E"],
       tooltip: { trigger: "axis" },
-      grid: { left: 36, right: 16, top: 26, bottom: 26 },
+      grid: { left: 36, right: 22, top: 26, bottom: 26 },
       xAxis: {
         type: "category",
         boundaryGap: false,
@@ -601,8 +601,9 @@ export default function OverviewDashboard() {
           countryItems.map((i) => `${formatCodeLabel(i.label)}: ${fmtCell(i)}`).join("<br/>"),
       },
       radar: {
-        radius: "58%",
-        center: ["50%", "52%"],
+        radius: "46%",
+        center: ["52%", "52%"],
+        axisNameGap: 6,
         splitNumber: 3,
         axisName: { color: "#173456", fontSize: 11, fontWeight: 600 },
         splitLine: { lineStyle: { color: GRID_LINE } },
