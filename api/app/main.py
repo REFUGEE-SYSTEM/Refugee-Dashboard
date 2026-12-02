@@ -866,6 +866,7 @@ def _load_beneficiary_dataset(settings: Settings) -> Dict[str, Any]:
                 JOIN disbursement_envelopes e ON e.id = d.disbursement_envelope_id
                 JOIN disbursement_recons r ON r.disbursement_id = d.id
                 WHERE COALESCE(r.reversal_found, false) = false
+                  AND COALESCE(d.disbursement_quantity, 0) > 0
                   AND COALESCE(e.benefit_type, 'CASH_DIGITAL') <> 'COMMODITY'
                   AND LEFT(e.id, 10) <> 'smoke-env-'
                 """,
@@ -921,7 +922,7 @@ def _load_beneficiary_dataset(settings: Settings) -> Dict[str, Any]:
                 or linfo.get("envelope_creation_status") == "failed"
             )
             paid_amt = recon_by_key.get((rid, prog, cyc))
-            is_paid = paid_amt is not None
+            is_paid = paid_amt is not None and paid_amt > 0.0
             people_map[rid]["entries"].append(
                 {
                     "list_pk": int(linfo.get("list_pk") or 0),

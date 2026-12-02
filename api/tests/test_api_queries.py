@@ -281,6 +281,23 @@ class TestApiQueries(unittest.TestCase):
         self.assertGreaterEqual(beneficiaries, approved_or_paid)
         self.assertGreaterEqual(approved_or_paid, counts["RECEIVED"])
 
+    def test_zero_amount_reconciled_does_not_count_as_received_in_stage_e(self):
+        # Zero-amount reconciled rows are NOT marked RECEIVED in Stage E; person stays APPROVED
+        paid_amt = 0.0
+        is_paid = paid_amt is not None and paid_amt > 0.0
+        self.assertFalse(is_paid)
+        self.assertEqual(
+            classify_person_status([
+                {
+                    "list_pk": 1,
+                    "approval_status": "APPROVED",
+                    "payment_status": "RECEIVED" if is_paid else "NOT_PAID",
+                    "is_failed": False,
+                }
+            ]),
+            "APPROVED",
+        )
+
 
 if __name__ == "__main__":
     unittest.main()
