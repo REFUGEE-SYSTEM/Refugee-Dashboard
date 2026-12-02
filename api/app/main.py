@@ -3,15 +3,18 @@ from typing import Any, Dict, List, Optional
 
 import psycopg2
 import psycopg2.extras
-from fastapi import Depends, FastAPI, Query
+from fastapi import Depends, FastAPI, HTTPException, Query
 
 from .cache import TTLCache
 from .config import Settings, get_settings
-from .location_mapping import map_settlement_to_district
+from .location_mapping import map_settlement_to_district, normalize_key
 from .queries import (
+    AGE_GROUP_ORDER,
     BridgeFilters,
     PbmsFilters,
     RegistryFilters,
+    age_group_from_birth_date,
+    mask_functional_id,
     build_bgtask_where,
     build_bridge_bank_ledger_sql,
     build_bridge_daily_disbursed_sql,
@@ -755,6 +758,426 @@ def pbms_trend(f: PbmsFilters = Depends(_pbms_filters), settings: Settings = Dep
         return {"items": rows}
 
     return cache.get_or_set(key, _load)
+
+
+# ---------------- Stage E: Refugee Beneficiaries Dashboard (/api/pbms/beneficiaries/*) ----------------
+
+def _ben_filters(
+    programme: Optional[str] = Query(None),
+    cycle_name: Optional[str] = Query(None),
+    approval_status: Optional[str] = Query(None),
+    payment_status: Optional[str] = Query(None),
+    region: Optional[str] = Query(None),
+    settlement: Optional[str] = Query(None),
+    gender: Optional[str] = Query(None),
+    age_group: Optional[str] = Query(None),
+) -> Dict[str, Optional[str]]:
+    return {
+        "programme": programme or None,
+        "cycle_name": cycle_name or None,
+        "approval_status": approval_status or None,
+        "payment_status": payment_status or None,
+        "region": region or None,
+        "settlement": settlement or None,
+        "gender": gender or None,
+        "age_group": age_group or None,
+    }
+
+
+def _load_beneficiary_dataset(settings: Settings) -> Dict[str, Any]:
+    cache = _get_cache(settings)
+
+    def _build():
+        with _connect(settings.db_host, settings.registry_port, settings.registry_db, settings.ro_user, settings.ro_password) as conn:
+            reg_rows = _fetchall(
+                conn,
+                """
+                SELECT internal_record_id, functional_record_id, gender, birth_date,
+                       current_region, current_settlement
+                FROM g2p_register_refugees
+                """,
+            )
+            loc_rows = []
+            try:
+                loc_rows = _fetchall(
+                    conn,
+                    "SELECT code, display, kind, district, region FROM ref_settlement_location ORDER BY region, display",
+                )
+            except psycopg2.Error:
+                conn.rollback()
+                loc_rows = []
+
+        with _connect(settings.db_host, settings.pbms_port, settings.pbms_db, settings.ro_user, settings.ro_password) as conn:
+            progs = _fetchall(conn, "SELECT program_mnemonic AS name FROM g2p_program_definition ORDER BY id")
+            cycles = _fetchall(
+                conn,
+                """
+                SELECT DISTINCT p.program_mnemonic AS programme, dc.cycle_mnemonic AS cycle_name
+                FROM g2p_disbursement_cycle dc
+                JOIN g2p_program_definition p ON p.id = dc.program_id
+                ORDER BY 1, 2
+                """,
+            )
+            lists = _fetchall(
+                conn,
+                """
+                SELECT bl.beneficiary_list_id, p.program_mnemonic AS programme,
+                       COALESCE(dc.cycle_mnemonic, ec.cycle_name, 'Cycle') AS cycle_name,
+                       bl.list_stage,
+                       COALESCE(bl.workflow_approval_status, 'PENDING') AS approval_status,
+                       bl.eligibility_process_status,
+                       bl.envelope_creation_status,
+                       bl.disbursement_batch_creation_status,
+                       bl.eligibility_latest_error_code,
+                       bl.envelope_creation_latest_error_code,
+                       bl.dbc_latest_error_code
+                FROM g2p_beneficiary_list bl
+                JOIN g2p_program_definition p ON p.id = bl.program_id
+                LEFT JOIN g2p_disbursement_cycle dc ON dc.id = bl.disbursement_cycle_id
+                LEFT JOIN g2p_enrollment_cycle ec ON ec.id = bl.enrollment_cycle_id
+                """,
+            )
+
+        with _connect(settings.db_host, settings.pbms_port, settings.bgtask_db, settings.ro_user, settings.ro_password) as conn:
+            details = _fetchall(
+                conn,
+                """
+                SELECT bld.beneficiary_list_id,
+                       elem->>'registrant_id' AS rid,
+                       CASE
+                         WHEN jsonb_typeof(elem->'entitlement') = 'number'
+                           THEN (elem->>'entitlement')::numeric::float
+                         ELSE 0.0
+                       END AS entitlement
+                FROM beneficiary_list_details bld
+                CROSS JOIN LATERAL jsonb_array_elements(bld.registrant_details::jsonb) AS elem
+                """,
+            )
+
+        with _connect(settings.db_host, settings.bridge_port, settings.bridge_db, settings.ro_user, settings.ro_password) as conn:
+            recons = _fetchall(
+                conn,
+                """
+                SELECT d.beneficiary_id AS rid,
+                       e.benefit_program_mnemonic AS programme,
+                       e.cycle_code_mnemonic AS cycle_name,
+                       COALESCE(d.disbursement_quantity, 0)::float AS amt
+                FROM disbursements d
+                JOIN disbursement_envelopes e ON e.id = d.disbursement_envelope_id
+                JOIN disbursement_recons r ON r.disbursement_id = d.id
+                WHERE COALESCE(r.reversal_found, false) = false
+                  AND COALESCE(e.benefit_type, 'CASH_DIGITAL') <> 'COMMODITY'
+                  AND e.id NOT LIKE 'smoke-env-%'
+                """,
+            )
+
+        reg_map = {r["internal_record_id"]: r for r in reg_rows if r.get("internal_record_id")}
+        list_map = {l["beneficiary_list_id"]: l for l in lists if l.get("beneficiary_list_id")}
+        loc_by_code = {normalize_key(l["code"]): l for l in loc_rows if l.get("code")}
+
+        recon_by_key: Dict[tuple, float] = {}
+        recon_by_rid: Dict[str, float] = {}
+        for rc in recons:
+            rid = rc.get("rid")
+            if not rid:
+                continue
+            key = (rid, rc.get("programme"), rc.get("cycle_name"))
+            recon_by_key[key] = recon_by_key.get(key, 0.0) + float(rc.get("amt") or 0.0)
+            recon_by_rid[rid] = recon_by_rid.get(rid, 0.0) + float(rc.get("amt") or 0.0)
+
+        people_map: Dict[str, Dict[str, Any]] = {}
+        for d in details:
+            rid = d.get("rid")
+            if not rid:
+                continue
+            linfo = list_map.get(d.get("beneficiary_list_id"))
+            if not linfo:
+                continue
+            reg = reg_map.get(rid, {})
+            if rid not in people_map:
+                sett_raw = (reg.get("current_settlement") or "").strip()
+                reg_raw = (reg.get("current_region") or "").strip().upper()
+                loc_row = loc_by_code.get(normalize_key(sett_raw)) if sett_raw else None
+                district = map_settlement_to_district(sett_raw) if sett_raw else None
+                if not district and loc_row and loc_row.get("district"):
+                    district = map_settlement_to_district(loc_row["district"])
+                region = reg_raw or (loc_row["region"].upper() if loc_row and loc_row.get("region") else "NOT_RECORDED")
+                settlement = sett_raw or "NOT_RECORDED"
+                people_map[rid] = {
+                    "masked_id": mask_functional_id(reg.get("functional_record_id") or rid),
+                    "sex": (reg.get("gender") or "UNKNOWN").upper(),
+                    "age_group": age_group_from_birth_date(reg.get("birth_date")),
+                    "region": region,
+                    "settlement": settlement,
+                    "district": district,
+                    "entries": [],
+                }
+            prog = linfo["programme"]
+            cyc = linfo["cycle_name"]
+            app_st = linfo["approval_status"]
+            paid_amt = recon_by_key.get((rid, prog, cyc))
+            is_paid = paid_amt is not None
+            people_map[rid]["entries"].append(
+                {
+                    "programme": prog,
+                    "cycle_name": cyc,
+                    "approval_status": app_st,
+                    "payment_status": "RECEIVED" if is_paid else "NOT_PAID",
+                    "amount_ugx": float(paid_amt if is_paid else 0.0),
+                }
+            )
+
+        return {
+            "total_registered": len(reg_rows),
+            "programmes": [p["name"] for p in progs],
+            "cycles": cycles,
+            "lists": lists,
+            "loc_rows": loc_rows,
+            "people": list(people_map.values()),
+        }
+
+    return cache.get_or_set("pbms:ben_dataset", _build)
+
+
+def _filter_people(ds: Dict[str, Any], f: Dict[str, Optional[str]]) -> List[Dict[str, Any]]:
+    out = []
+    for p in ds["people"]:
+        if f["region"] and p["region"] != f["region"]:
+            continue
+        if f["settlement"] and p["settlement"] != f["settlement"]:
+            continue
+        if f["gender"] and p["sex"] != f["gender"]:
+            continue
+        if f["age_group"] and p["age_group"] != f["age_group"]:
+            continue
+        matching_entries = []
+        for e in p["entries"]:
+            if f["programme"] and e["programme"] != f["programme"]:
+                continue
+            if f["cycle_name"] and e["cycle_name"] != f["cycle_name"]:
+                continue
+            if f["approval_status"] and e["approval_status"] != f["approval_status"]:
+                continue
+            if f["payment_status"] and e["payment_status"] != f["payment_status"]:
+                continue
+            matching_entries.append(e)
+        if not matching_entries:
+            continue
+        out.append({**p, "matching_entries": matching_entries})
+    return out
+
+
+@app.get("/api/pbms/beneficiaries/filters")
+def pbms_beneficiaries_filters(settings: Settings = Depends(get_settings)):
+    ds = _load_beneficiary_dataset(settings)
+    regions_set = sorted({p["region"] for p in ds["people"] if p["region"] != "NOT_RECORDED"})
+    if any(p["region"] == "NOT_RECORDED" for p in ds["people"]):
+        regions_set.append("NOT_RECORDED")
+
+    sett_by_reg: Dict[str, List[str]] = {}
+    for p in ds["people"]:
+        sett_by_reg.setdefault(p["region"], [])
+        if p["settlement"] not in sett_by_reg[p["region"]]:
+            sett_by_reg[p["region"]].append(p["settlement"])
+    for k in sett_by_reg:
+        sett_by_reg[k].sort()
+
+    return {
+        "programmes": ds["programmes"],
+        "cycles": ds["cycles"],
+        "approval_statuses": ["APPROVED", "PENDING", "REJECTED"],
+        "payment_statuses": ["RECEIVED", "NOT_PAID"],
+        "regions": regions_set,
+        "settlements_by_region": sett_by_reg,
+        "genders": ["FEMALE", "MALE"],
+        "age_groups": list(AGE_GROUP_ORDER),
+    }
+
+
+@app.get("/api/pbms/beneficiaries/summary")
+def pbms_beneficiaries_summary(
+    f: Dict[str, Optional[str]] = Depends(_ben_filters),
+    settings: Settings = Depends(get_settings),
+):
+    m = settings.min_cell_size
+    ds = _load_beneficiary_dataset(settings)
+    filtered = _filter_people(ds, f)
+
+    total_reg = ds["total_registered"]
+    ben_cnt = len(filtered)
+    app_cnt = sum(1 for p in filtered if any(e["approval_status"] == "APPROVED" for e in p["matching_entries"]))
+    pen_cnt = sum(1 for p in filtered if any(e["approval_status"] == "PENDING" for e in p["matching_entries"]))
+    rej_cnt = sum(1 for p in filtered if any(e["approval_status"] == "REJECTED" for e in p["matching_entries"]))
+    rec_cnt = sum(1 for p in filtered if any(e["payment_status"] == "RECEIVED" for e in p["matching_entries"]))
+    not_paid_cnt = max(0, ben_cnt - rec_cnt)
+
+    rej_rate = round(100.0 * rej_cnt / ben_cnt, 1) if ben_cnt > 0 else 0.0
+    cov_pct = round(100.0 * ben_cnt / total_reg, 1) if total_reg > 0 else 0.0
+
+    # Status by programme (all programmes shown even if 0)
+    by_prog = []
+    for prog in ds["programmes"]:
+        if f["programme"] and prog != f["programme"]:
+            continue
+        p_app = sum(1 for p in filtered if any(e["programme"] == prog and e["approval_status"] == "APPROVED" for e in p["matching_entries"]))
+        p_pen = sum(1 for p in filtered if any(e["programme"] == prog and e["approval_status"] == "PENDING" for e in p["matching_entries"]))
+        p_rej = sum(1 for p in filtered if any(e["programme"] == prog and e["approval_status"] == "REJECTED" for e in p["matching_entries"]))
+        p_tot = sum(1 for p in filtered if any(e["programme"] == prog for e in p["matching_entries"]))
+        by_prog.append({
+            "programme": prog,
+            "approved": suppress_count(p_app, m),
+            "pending": suppress_count(p_pen, m),
+            "rejected": suppress_count(p_rej, m),
+            "total": suppress_count(p_tot, m),
+        })
+
+    # Population pyramid: age_group x sex
+    pyramid = []
+    for ag in AGE_GROUP_ORDER:
+        fem = sum(1 for p in filtered if p["age_group"] == ag and p["sex"] == "FEMALE")
+        mal = sum(1 for p in filtered if p["age_group"] == ag and p["sex"] == "MALE")
+        pyramid.append({
+            "age_group": ag,
+            "female": suppress_count(fem, m),
+            "male": suppress_count(mal, m),
+        })
+
+    # District choropleth + unmapped + not recorded
+    dist_agg: Dict[str, Dict[str, Any]] = {}
+    unmapped_agg: Dict[str, Dict[str, Any]] = {}
+    not_recorded_cnt = 0
+    for p in filtered:
+        if p["settlement"] == "NOT_RECORDED":
+            not_recorded_cnt += 1
+        elif p["district"]:
+            d = p["district"]
+            entry = dist_agg.setdefault(d, {"district": d, "region": p["region"], "settlements": set(), "cnt": 0})
+            entry["cnt"] += 1
+            entry["settlements"].add(p["settlement"])
+        else:
+            s = p["settlement"]
+            entry = unmapped_agg.setdefault(s, {"settlement": s, "region": p["region"], "cnt": 0})
+            entry["cnt"] += 1
+
+    dist_items = [
+        {
+            "district": v["district"],
+            "region": v["region"],
+            "settlements": sorted(v["settlements"]),
+            **suppress_count(v["cnt"], m),
+        }
+        for v in sorted(dist_agg.values(), key=lambda x: (-x["cnt"], x["district"]))
+    ]
+    unmapped_items = [
+        {
+            "settlement": v["settlement"],
+            "region": v["region"],
+            **suppress_count(v["cnt"], m),
+        }
+        for v in sorted(unmapped_agg.values(), key=lambda x: (-x["cnt"], x["settlement"]))
+    ]
+    matched_cnt = sum(v["cnt"] for v in dist_agg.values())
+
+    # Why rejected or failed (from PBMS lists)
+    reasons_map: Dict[str, int] = {}
+    for l in ds["lists"]:
+        if f["programme"] and l["programme"] != f["programme"]:
+            continue
+        if f["cycle_name"] and l["cycle_name"] != f["cycle_name"]:
+            continue
+        if l["approval_status"] == "REJECTED":
+            reasons_map["APPROVAL_REJECTED"] = reasons_map.get("APPROVAL_REJECTED", 0) + 1
+        if l.get("eligibility_process_status") == "failed":
+            r = l.get("eligibility_latest_error_code") or "ELIGIBILITY_FAILED"
+            reasons_map[r] = reasons_map.get(r, 0) + 1
+        if l.get("envelope_creation_status") == "failed":
+            r = l.get("envelope_creation_latest_error_code") or "ENVELOPE_FAILED"
+            reasons_map[r] = reasons_map.get(r, 0) + 1
+        if l.get("disbursement_batch_creation_status") == "failed":
+            r = l.get("dbc_latest_error_code") or "BATCH_FAILED"
+            reasons_map[r] = reasons_map.get(r, 0) + 1
+
+    failure_reasons = [
+        {"reason": k, **suppress_count(v, m)}
+        for k, v in sorted(reasons_map.items(), key=lambda x: (-x[1], x[0]))
+    ]
+
+    return {
+        "beneficiary_list_enabled": settings.beneficiary_list_enabled,
+        "kpis": {
+            "total_registered": suppress_count(total_reg, m),
+            "beneficiaries": suppress_count(ben_cnt, m),
+            "approved": suppress_count(app_cnt, m),
+            "received_payment": suppress_count(rec_cnt, m),
+            "pending": suppress_count(pen_cnt, m),
+            "rejected": suppress_count(rej_cnt, m),
+            "rejection_rate_pct": {"value": rej_rate, "suppressed": False},
+            "coverage_pct": {"value": cov_pct, "suppressed": False},
+            "small_count_threshold": m,
+        },
+        "journey": [
+            {"stage": "Registered refugees", **suppress_count(total_reg, m)},
+            {"stage": "On a programme list", **suppress_count(ben_cnt, m)},
+            {"stage": "Approved", **suppress_count(app_cnt, m)},
+            {"stage": "Received payment", **suppress_count(rec_cnt, m)},
+        ],
+        "status_by_programme": by_prog,
+        "paid_vs_unpaid": {
+            "received": suppress_count(rec_cnt, m),
+            "not_paid": suppress_count(not_paid_cnt, m),
+        },
+        "who_is_covered": pyramid,
+        "districts": {
+            "total_count": suppress_count(ben_cnt, m),
+            "matched_count": suppress_count(matched_cnt, m),
+            "not_recorded_count": suppress_count(not_recorded_cnt, m),
+            "items": dist_items,
+            "unmapped": unmapped_items,
+        },
+        "failure_reasons": failure_reasons,
+    }
+
+
+@app.get("/api/pbms/beneficiaries/list")
+def pbms_beneficiaries_list(
+    f: Dict[str, Optional[str]] = Depends(_ben_filters),
+    q: Optional[str] = Query(None),
+    settings: Settings = Depends(get_settings),
+):
+    if not settings.beneficiary_list_enabled:
+        raise HTTPException(status_code=404, detail="Beneficiary list is disabled")
+    ds = _load_beneficiary_dataset(settings)
+    filtered = _filter_people(ds, f)
+    q_norm = (q or "").strip().lower()
+
+    items = []
+    for p in filtered:
+        primary = p["matching_entries"][0]
+        total_received = sum(e["amount_ugx"] for e in p["matching_entries"] if e["payment_status"] == "RECEIVED")
+        any_received = any(e["payment_status"] == "RECEIVED" for e in p["matching_entries"])
+        row = {
+            "masked_id": p["masked_id"],
+            "sex": p["sex"],
+            "age_group": p["age_group"],
+            "region": p["region"],
+            "settlement": p["settlement"],
+            "programme": primary["programme"],
+            "cycle_name": primary["cycle_name"],
+            "approval_status": primary["approval_status"],
+            "payment_status": "RECEIVED" if any_received else "NOT_PAID",
+            "amount_received_ugx": total_received,
+            "history": p["entries"],
+        }
+        if q_norm:
+            hay = " ".join([
+                row["masked_id"], row["settlement"], row["programme"],
+                row["cycle_name"], row["approval_status"], row["payment_status"],
+            ]).lower()
+            if q_norm not in hay:
+                continue
+        items.append(row)
+
+    return {"items": items, "total": len(items)}
 
 
 # ---------------- Dashboard 3: G2P Bridge Payments ----------------

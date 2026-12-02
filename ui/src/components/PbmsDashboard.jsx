@@ -1,15 +1,14 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import * as echarts from "echarts";
 import EChartCard from "./EChartCard.jsx";
 import DashboardShell from "./shared/DashboardShell.jsx";
 import ChartPanel from "./shared/ChartPanel.jsx";
 import ExpandBtn from "./shared/ExpandBtn.jsx";
-import MiniRing from "./shared/MiniRing.jsx";
 import { SidebarSelect } from "./shared/DashboardSidebar.jsx";
 import { formatCodeLabel } from "../config/labels.js";
 import { DASHBOARD_CONFIGS } from "../config/dashboards.js";
 import {
   AXIS_TEXT,
-  CAT_PALETTE,
   GRID_LINE,
   PRIMARY_INK,
   SEMANTIC_COLORS,
@@ -22,24 +21,141 @@ import {
   isSmallGroup,
 } from "../utils/formatters.js";
 
-function shortCycleCode(name, idx) {
-  const m = String(name || "").match(/(\d+)\s*$/);
-  return m ? `C${m[1]}` : `C${idx + 1}`;
+let registeredBenUganda = false;
+
+function shortProgLabel(name, idx) {
+  const words = String(name || "").split(/\s+/).filter(Boolean);
+  if (words.length <= 1) return String(name || `P${idx + 1}`).slice(0, 10);
+  return words.map((w) => w[0]).join("").toUpperCase().slice(0, 4) || `P${idx + 1}`;
+}
+
+function BeneficiariesMap({ districtsData, loading }) {
+  const boxRef = useRef(null);
+  const [geoReady, setGeoReady] = useState(registeredBenUganda);
+
+  useEffect(() => {
+    if (registeredBenUganda) {
+      setGeoReady(true);
+      return;
+    }
+    let cancelled = false;
+    fetch("/uganda-districts.geojson")
+      .then((r) => r.json())
+      .then((gj) => {
+        if (cancelled) return;
+        if (!echarts.getMap("uganda-districts")) {
+          echarts.registerMap("uganda-districts", gj);
+        }
+        registeredBenUganda = true;
+        setGeoReady(true);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const items = districtsData?.items || [];
+  const notRecorded = districtsData?.not_recorded_count?.value ?? 0;
+
+  useEffect(() => {
+    if (!geoReady || !boxRef.current || loading) return;
+    const chart = echarts.init(boxRef.current);
+    boxRef.current.__echarts_inst__ = chart;
+
+    const maxVal = Math.max(1, ...items.map((i) => i.value ?? 0));
+    const seriesData = items.map((i) => ({
+      name: i.district,
+      value: i.suppressed ? 1 : (i.value ?? 0),
+      rawValue: fmtCell(i),
+      region: formatCodeLabel(i.region),
+      settlements: (i.settlements || []).map(formatCodeLabel).join(", "),
+      hasRhino: (i.settlements || []).includes("RHINO_CAMP"),
+    }));
+
+    chart.setOption({
+      tooltip: {
+        trigger: "item",
+        appendToBody: true,
+        confine: false,
+        formatter: (params) => {
+          const d = params.data;
+          if (!d) return `<b>${params.name}</b><br/>Beneficiaries: 0`;
+          const rhinoNote = d.hasRhino
+            ? "<br/><i>Rhino Camp spans Madi-Okollo and Terego; shown under Madi-Okollo</i>"
+            : "";
+          return `<b>${params.name}</b> (${d.region})<br/>Beneficiaries: <b>${d.rawValue}</b><br/>Settlements: ${d.settlements}${rhinoNote}`;
+        },
+      },
+      visualMap: {
+        type: "continuous",
+        min: 0,
+        max: maxVal,
+        left: 4,
+        bottom: 4,
+        itemWidth: 10,
+        itemHeight: 64,
+        text: [`${maxVal}`, "0"],
+        textStyle: { fontSize: 10, color: AXIS_TEXT },
+        inRange: { color: ["#E2E8F0", "#A7F3D0", "#34D399", "#178559", "#065F46"] },
+      },
+      series: [
+        {
+          name: "Beneficiaries by district",
+          type: "map",
+          map: "uganda-districts",
+          roam: false,
+          left: "18%",
+          right: "6%",
+          top: 4,
+          bottom: 4,
+          itemStyle: { areaColor: "#E2E8F0", borderColor: "#94A3B8", borderWidth: 0.6 },
+          emphasis: { label: { show: false }, itemStyle: { areaColor: "#FCDC04" } },
+          data: seriesData,
+        },
+      ],
+    });
+
+    const onResize = () => chart.resize();
+    window.addEventListener("resize", onResize);
+    window.addEventListener("ov:sidebar-settled", onResize);
+    return () => {
+      window.removeEventListener("resize", onResize);
+      window.removeEventListener("ov:sidebar-settled", onResize);
+      chart.dispose();
+    };
+  }, [geoReady, items, loading]);
+
+  return (
+    <div className="ov-ben-map-wrap">
+      {loading || !geoReady ? (
+        <div className="empty-state" role="status">Loading Uganda map…</div>
+      ) : (
+        <div ref={boxRef} className="ov-ben-map-box" />
+      )}
+      <div className="ov-ben-map-foot">
+        Not recorded: <strong>{notRecorded}</strong>
+      </div>
+    </div>
+  );
 }
 
 export default function PbmsDashboard() {
   const [filtersMeta, setFiltersMeta] = useState(null);
   const [filters, setFilters] = useState({});
+  const [searchQ, setSearchQ] = useState("");
   const [refreshTick, setRefreshTick] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
-  const [data, setData] = useState({});
+  const [summary, setSummary] = useState(null);
+  const [listData, setListData] = useState({ items: [], total: 0 });
   const [asOf, setAsOf] = useState(() => formatTimeHHMM(new Date()));
   const [expandedPanel, setExpandedPanel] = useState(null);
+  const [selectedPerson, setSelectedPerson] = useState(null);
   const lastExpandBtnRef = useRef(null);
 
   useEffect(() => {
-    fetchJson("/api/pbms/filters")
+    fetchJson("/api/pbms/beneficiaries/filters")
       .then(setFiltersMeta)
       .catch((e) => setError(e.message));
   }, []);
@@ -49,20 +165,19 @@ export default function PbmsDashboard() {
     setLoading(true);
     setError("");
     const qs = buildQuery(filters);
-    const endpoints = {
-      kpis: `/api/pbms/kpis${qs}`,
-      cycleBreakdown: `/api/pbms/charts/cycle-breakdown${qs}`,
-      statusDonut: `/api/pbms/charts/status-donut${qs}`,
-      entitlementBands: `/api/pbms/charts/entitlement-bands${qs}`,
-      topProgrammes: `/api/pbms/charts/top-programmes${qs}`,
-      stageSummary: `/api/pbms/charts/stage-summary${qs}`,
-      trend: `/api/pbms/charts/trend${qs}`,
-    };
+    const listQs = buildQuery({ ...filters, q: searchQ || undefined });
 
-    Promise.all(Object.entries(endpoints).map(async ([k, url]) => [k, await fetchJson(url)]))
-      .then((entries) => {
+    Promise.all([
+      fetchJson(`/api/pbms/beneficiaries/summary${qs}`),
+      fetchJson(`/api/pbms/beneficiaries/list${listQs}`).catch((err) => {
+        if (String(err.message).includes("HTTP 404")) return { items: [], total: 0, disabled: true };
+        throw err;
+      }),
+    ])
+      .then(([sumRes, listRes]) => {
         if (!cancelled) {
-          setData(Object.fromEntries(entries));
+          setSummary(sumRes);
+          setListData(listRes);
           setAsOf(formatTimeHHMM(new Date()));
         }
       })
@@ -76,12 +191,13 @@ export default function PbmsDashboard() {
     return () => {
       cancelled = true;
     };
-  }, [filters, refreshTick]);
+  }, [filters, searchQ, refreshTick]);
 
   const setFilter = useCallback((key, value) => {
     setFilters((prev) => {
       const next = { ...prev, [key]: value };
       if (key === "programme") next.cycle_name = "";
+      if (key === "region") next.settlement = "";
       return next;
     });
   }, []);
@@ -99,125 +215,166 @@ export default function PbmsDashboard() {
     return Array.from(new Set(list.map((c) => c.cycle_name)));
   }, [filtersMeta, filters.programme]);
 
+  const settlementOptions = useMemo(() => {
+    const map = filtersMeta?.settlements_by_region || {};
+    if (filters.region) return map[filters.region] || [];
+    const all = new Set();
+    Object.values(map).forEach((arr) => arr.forEach((s) => all.add(s)));
+    return Array.from(all).sort();
+  }, [filtersMeta, filters.region]);
+
   const openPanel = (panelId, e) => {
     lastExpandBtnRef.current = e?.currentTarget || null;
+    setSelectedPerson(null);
     setExpandedPanel(panelId);
   };
 
-  const k = data.kpis || {};
-  const cycItems = data.cycleBreakdown?.items || [];
-  const statusItems = data.statusDonut?.items || [];
-  const bandItems = data.entitlementBands?.items || [];
-  const topProgs = data.topProgrammes?.items || [];
-  const stageItems = data.stageSummary?.items || [];
-  const trendItems = data.trend?.items || [];
-  const commodityList = k.commodity_summary || [];
+  const k = summary?.kpis || {};
+  const journeyItems = summary?.journey || [];
+  const progStatusItems = summary?.status_by_programme || [];
+  const paidData = summary?.paid_vs_unpaid || {};
+  const pyramidItems = summary?.who_is_covered || [];
+  const distData = summary?.districts || {};
+  const failureItems = summary?.failure_reasons || [];
+  const listEnabled = summary?.beneficiary_list_enabled !== false && !listData?.disabled;
 
-  const totalFundVal = Number(k.total_fund_ugx?.value ?? 0);
-  const blockedFundVal = Number(k.funds_blocked_ugx?.value ?? 0);
-  const blockedPct = totalFundVal > 0 ? Number(Math.min(100, (blockedFundVal / totalFundVal) * 100).toFixed(1)) : 0;
+  const rejRate = Number(k.rejection_rate_pct?.value ?? 0);
+  const covPct = Number(k.coverage_pct?.value ?? 0);
 
   const kpiCards = useMemo(
     () => [
       {
         tone: "sand",
-        label: "Programmes",
-        value: fmtCell(k.programmes),
-        sub: "Defined in PBMS",
-        small: isSmallGroup(k.programmes),
-      },
-      {
-        tone: "violet",
-        label: "Disbursement cycles",
-        value: fmtCell(k.disbursement_cycles),
-        sub: "Configured cycles",
-        small: isSmallGroup(k.disbursement_cycles),
+        label: "Beneficiaries",
+        value: fmtCell(k.beneficiaries),
+        sub: "People on >=1 list",
+        title: "Distinct registered refugees appearing on at least one programme beneficiary list.",
+        small: isSmallGroup(k.beneficiaries),
       },
       {
         tone: "emerald",
-        label: "Distinct people entitled",
-        value: fmtCell(k.distinct_people_entitled),
-        sub: "Unique beneficiaries (>0)",
-        small: isSmallGroup(k.distinct_people_entitled),
+        label: "Approved",
+        value: fmtCell(k.approved),
+        sub: "Approved list members",
+        title: "Distinct beneficiaries on at least one APPROVED programme list.",
+        small: isSmallGroup(k.approved),
       },
       {
         tone: "olive",
-        label: "Total fund (UGX)",
-        value: fmtCell(k.total_fund_ugx),
-        sub: commodityList.length
-          ? `Cash only (+${commodityList.length} commodity)`
-          : "Cash programmes only",
+        label: "Received payment",
+        value: fmtCell(k.received_payment),
+        sub: "Reconciled in Bridge",
+        title: "Distinct beneficiaries with at least one reconciled cash disbursement in G2P Bridge.",
+        small: isSmallGroup(k.received_payment),
       },
       {
         tone: "amber",
-        label: "Funds blocked (UGX)",
-        value: fmtCell(k.funds_blocked_ugx),
-        sub: `${blockedPct}% of cash fund`,
-        ringPct: blockedPct,
-        ringColor: SEMANTIC_COLORS.blocked,
+        label: "Pending",
+        value: fmtCell(k.pending),
+        sub: "Awaiting approval",
+        title: "Distinct beneficiaries on a PENDING programme list.",
+        small: isSmallGroup(k.pending),
       },
       {
         tone: "rose",
-        label: "Active SPAR mappings",
-        value: fmtCell(k.active_spar_mappings),
-        sub: "ID-to-FA mappings",
-        small: isSmallGroup(k.active_spar_mappings),
+        label: "Rejected",
+        value: fmtCell(k.rejected),
+        sub: `${rejRate}% rejection rate`,
+        ringPct: rejRate,
+        ringColor: SEMANTIC_COLORS.reversed,
+        title: "Distinct beneficiaries on a REJECTED programme list.",
+        small: isSmallGroup(k.rejected),
+      },
+      {
+        tone: "violet",
+        label: "Coverage",
+        value: `${covPct}%`,
+        sub: `${fmtCell(k.beneficiaries)} of ${fmtCell(k.total_registered)}`,
+        ringPct: covPct,
+        ringColor: SEMANTIC_COLORS.shipped,
+        title: "Beneficiaries as a share of all registered refugees.",
       },
     ],
-    [k, blockedPct, commodityList.length]
+    [k, rejRate, covPct]
   );
 
-  // 1. Cycle breakdown: grouped columns (C1..C8)
-  const cycleBarOption = useMemo(
+  // 1. Beneficiary journey (funnel)
+  const journeyOption = useMemo(
     () => ({
-      color: [SEMANTIC_COLORS.declared, SEMANTIC_COLORS.entitled],
+      color: [
+        SEMANTIC_COLORS.declared,
+        SEMANTIC_COLORS.shipped,
+        SEMANTIC_COLORS.entitled,
+        SEMANTIC_COLORS.reconciled,
+      ],
+      tooltip: { trigger: "item", formatter: "{b}: {c}" },
+      series: [
+        {
+          type: "funnel",
+          left: "4%",
+          right: "48%",
+          top: 8,
+          bottom: 8,
+          minSize: "14%",
+          sort: "none",
+          gap: 8,
+          labelLayout: { moveOverlap: "shiftY" },
+          label: { show: true, position: "right", fontSize: 10.5, color: PRIMARY_INK, fontWeight: 600, formatter: "{b}: {c}" },
+          data: journeyItems.map((j) => ({ name: j.stage, value: j.value ?? 0 })),
+        },
+      ],
+    }),
+    [journeyItems]
+  );
+
+  // 2. Status by programme (stacked columns)
+  const progStackedOption = useMemo(
+    () => ({
+      color: [SEMANTIC_COLORS.entitled, SEMANTIC_COLORS.pending, SEMANTIC_COLORS.failed],
       tooltip: {
         trigger: "axis",
         formatter: (params) => {
           const idx = params?.[0]?.dataIndex ?? 0;
-          const item = cycItems[idx];
-          if (!item) return "";
-          const lines = params.map((p) => `${p.marker}${p.seriesName}: <b>${p.value}</b>`);
-          return `<b>${item.label}</b><br/>${lines.join("<br/>")}`;
+          const p = progStatusItems[idx];
+          if (!p) return "";
+          return `<b>${p.programme}</b><br/>` + params.map((x) => `${x.marker}${x.seriesName}: <b>${x.value}</b>`).join("<br/>");
         },
       },
-      legend: { top: 0, right: 0, itemWidth: 10, itemHeight: 10, textStyle: { fontSize: 11, color: AXIS_TEXT } },
-      grid: { left: 34, right: 12, top: 28, bottom: 26 },
+      legend: { top: 0, right: 0, itemWidth: 10, itemHeight: 10, textStyle: { fontSize: 10.5, color: AXIS_TEXT } },
+      grid: { left: 32, right: 10, top: 26, bottom: 24 },
       xAxis: {
         type: "category",
-        data: cycItems.map((i, idx) => shortCycleCode(i.cycle_name, idx)),
+        data: progStatusItems.map((p, idx) => shortProgLabel(p.programme, idx)),
         axisLine: { lineStyle: { color: GRID_LINE } },
         axisLabel: { fontSize: 11, color: AXIS_TEXT, interval: 0 },
       },
       yAxis: {
         type: "value",
+        splitNumber: 3,
         minInterval: 1,
         splitLine: { lineStyle: { color: GRID_LINE } },
         axisLabel: { fontSize: 11, color: AXIS_TEXT },
       },
       series: [
-        { name: "Declared", type: "bar", barMaxWidth: 16, data: cycItems.map((i) => i.declared?.value ?? 0) },
-        { name: "Entitled (>0)", type: "bar", barMaxWidth: 16, data: cycItems.map((i) => i.entitled?.value ?? 0) },
+        { name: "Approved", type: "bar", stack: "status", barMaxWidth: 26, data: progStatusItems.map((p) => p.approved?.value ?? 0) },
+        { name: "Pending", type: "bar", stack: "status", barMaxWidth: 26, data: progStatusItems.map((p) => p.pending?.value ?? 0) },
+        { name: "Rejected", type: "bar", stack: "status", barMaxWidth: 26, data: progStatusItems.map((p) => p.rejected?.value ?? 0) },
       ],
     }),
-    [cycItems]
+    [progStatusItems]
   );
 
-  // 2. Envelope & batch status: ring gauge
-  const totalStatusCount = statusItems.reduce((acc, i) => acc + (i.value ?? 0), 0);
-  const completeStatusCount = statusItems
-    .filter((i) => String(i.label).includes("complete"))
-    .reduce((acc, i) => acc + (i.value ?? 0), 0);
-  const completeStatusPct = totalStatusCount > 0 ? Number(((completeStatusCount / totalStatusCount) * 100).toFixed(1)) : 0;
+  // 3. Paid vs not yet paid (ring gauge)
+  const recVal = paidData.received?.value ?? 0;
+  const notPaidVal = paidData.not_paid?.value ?? 0;
+  const paidTot = recVal + notPaidVal;
+  const paidPct = paidTot > 0 ? Number(((recVal / paidTot) * 100).toFixed(1)) : 0;
 
-  const statusRingOption = useMemo(
+  const paidRingOption = useMemo(
     () => ({
       tooltip: {
         trigger: "item",
-        formatter: () =>
-          statusItems
-            .map((i) => `${formatCodeLabel(i.label)}: ${fmtCell(i)}`)
-            .join("<br/>"),
+        formatter: () => `Received payment: ${fmtCell(paidData.received)}<br/>Not yet paid: ${fmtCell(paidData.not_paid)}`,
       },
       series: [
         {
@@ -227,247 +384,179 @@ export default function PbmsDashboard() {
           radius: "90%",
           center: ["50%", "50%"],
           pointer: { show: false },
-          progress: {
-            show: true,
-            overlap: false,
-            roundCap: true,
-            clip: false,
-            itemStyle: { color: SEMANTIC_COLORS.entitled },
-          },
+          progress: { show: true, roundCap: true, itemStyle: { color: SEMANTIC_COLORS.reconciled } },
           axisLine: { lineStyle: { width: 12, color: [[1, GRID_LINE]] } },
           splitLine: { show: false },
           axisTick: { show: false },
           axisLabel: { show: false },
           data: [
             {
-              value: completeStatusPct,
-              name: "Complete",
-              title: { offsetCenter: ["0%", "28%"], fontSize: 10, color: AXIS_TEXT },
-              detail: {
-                valueAnimation: true,
-                offsetCenter: ["0%", "-14%"],
-                fontSize: 18,
-                fontWeight: 800,
-                color: PRIMARY_INK,
-                formatter: "{value}%",
-              },
+              value: paidPct,
+              name: "Paid",
+              title: { offsetCenter: ["0%", "38%"], fontSize: 10, color: AXIS_TEXT },
+              detail: { valueAnimation: true, offsetCenter: ["0%", "-24%"], fontSize: 15, fontWeight: 800, color: PRIMARY_INK, formatter: "{value}%" },
             },
           ],
         },
       ],
     }),
-    [statusItems, completeStatusPct]
+    [paidData, paidPct]
   );
 
-  // 3. Entitlement bands (UGX): smooth area
-  const bandsAreaOption = useMemo(
-    () => ({
-      color: [SEMANTIC_COLORS.shipped],
-      tooltip: { trigger: "axis" },
-      grid: { left: 36, right: 16, top: 24, bottom: 26 },
-      xAxis: {
-        type: "category",
-        boundaryGap: false,
-        data: bandItems.map((i) => (i.label === "0 (Not entitled)" ? "0" : i.label)),
-        axisLine: { lineStyle: { color: GRID_LINE } },
-        axisLabel: { fontSize: 11, color: AXIS_TEXT, interval: 0 },
-      },
-      yAxis: {
-        type: "value",
-        minInterval: 1,
-        splitLine: { lineStyle: { color: GRID_LINE } },
-        axisLabel: { fontSize: 11, color: AXIS_TEXT },
-      },
-      series: [
-        {
-          name: "Beneficiaries",
-          type: "line",
-          smooth: true,
-          symbol: "circle",
-          symbolSize: 6,
-          areaStyle: { opacity: 0.16 },
-          label: { show: true, position: "top", fontSize: 11, color: PRIMARY_INK, fontWeight: 700 },
-          data: bandItems.map((i) => i.value ?? 0),
-        },
-      ],
-    }),
-    [bandItems]
-  );
-
-  // 4. Funds by programme: thin horizontal progress bars (blocked vs total)
-  const progBarsOption = useMemo(() => {
-    const names = topProgs.map((p) => p.programme);
-    const maxVal = Math.max(1, ...topProgs.map((p) => Number(p.total_fund_ugx || 0)));
+  // 4. Who is covered (population pyramid)
+  const pyramidOption = useMemo(() => {
+    const maxSide = Math.max(
+      1,
+      ...pyramidItems.flatMap((r) => [r.female?.value ?? 0, r.male?.value ?? 0])
+    );
     return {
+      color: ["#7C5CD6", "#178559"],
       tooltip: {
         trigger: "axis",
-        formatter: (params) => {
-          const idx = params?.[0]?.dataIndex ?? 0;
-          const p = topProgs[idx];
-          if (!p) return "";
-          const comm = p.commodity_qty > 0 ? `<br/>In-kind: ${p.commodity_qty} ${p.commodity_unit}` : "";
-          return `<b>${p.programme}</b><br/>Cash total: ${Number(p.total_fund_ugx || 0).toLocaleString()} UGX<br/>Blocked: ${Number(p.blocked_fund_ugx || 0).toLocaleString()} UGX${comm}`;
-        },
+        axisPointer: { type: "shadow" },
+        formatter: (params) =>
+          `<b>${params?.[0]?.name || ""}</b><br/>` +
+          params.map((p) => `${p.marker}${p.seriesName}: <b>${Math.abs(p.value)}</b>`).join("<br/>"),
       },
-      grid: { left: 132, right: 44, top: 10, bottom: 16 },
-      xAxis: { type: "value", max: maxVal, show: false },
+      legend: { top: 0, right: 0, itemWidth: 10, itemHeight: 10, textStyle: { fontSize: 10.5, color: AXIS_TEXT } },
+      grid: { left: 46, right: 16, top: 24, bottom: 20 },
+      xAxis: {
+        type: "value",
+        min: -maxSide,
+        max: maxSide,
+        splitNumber: 4,
+        splitLine: { lineStyle: { color: GRID_LINE } },
+        axisLabel: { fontSize: 10.5, color: AXIS_TEXT, formatter: (v) => Math.abs(v) },
+      },
+      yAxis: {
+        type: "category",
+        data: pyramidItems.map((r) => r.age_group),
+        axisLine: { lineStyle: { color: GRID_LINE } },
+        axisLabel: { fontSize: 11, color: PRIMARY_INK },
+      },
+      series: [
+        { name: "Female", type: "bar", stack: "pop", barWidth: 10, data: pyramidItems.map((r) => -(r.female?.value ?? 0)) },
+        { name: "Male", type: "bar", stack: "pop", barWidth: 10, data: pyramidItems.map((r) => r.male?.value ?? 0) },
+      ],
+    };
+  }, [pyramidItems]);
+
+  // 6. Why rejected or failed (thin progress bars)
+  const failureOption = useMemo(() => {
+    const maxF = Math.max(1, ...failureItems.map((f) => f.value ?? 0));
+    return {
+      tooltip: { trigger: "axis" },
+      grid: { left: 120, right: 28, top: 10, bottom: 14 },
+      xAxis: { type: "value", max: maxF, show: false },
       yAxis: {
         type: "category",
         inverse: true,
-        data: names,
+        data: failureItems.map((f) => formatCodeLabel(f.reason)),
         axisLine: { show: false },
         axisTick: { show: false },
-        axisLabel: { fontSize: 11, color: PRIMARY_INK, width: 122, overflow: "truncate" },
+        axisLabel: { fontSize: 11, color: PRIMARY_INK, width: 112, overflow: "truncate" },
       },
       series: [
         {
-          name: "Cash Total (UGX)",
           type: "bar",
           barWidth: 10,
           showBackground: true,
           backgroundStyle: { color: "#EEF2F6", borderRadius: 6 },
-          itemStyle: { color: SEMANTIC_COLORS.blocked, borderRadius: 6 },
-          label: {
-            show: true,
-            position: "right",
-            fontSize: 11,
-            fontWeight: 700,
-            color: PRIMARY_INK,
-            formatter: ({ value }) => `${Number(value || 0).toLocaleString()}`,
-          },
-          data: topProgs.map((p) => Number(p.total_fund_ugx || 0)),
+          itemStyle: { color: SEMANTIC_COLORS.failed, borderRadius: 6 },
+          label: { show: true, position: "right", fontSize: 11, fontWeight: 700, color: PRIMARY_INK },
+          data: failureItems.map((f) => f.value ?? 0),
         },
       ],
     };
-  }, [topProgs]);
+  }, [failureItems]);
 
-  // 5. Approval & list stage: small rings
-  const stageTotal = stageItems.reduce((acc, i) => acc + (i.value ?? 0), 0);
-  const stageRings = useMemo(() => {
-    const byApproval = { APPROVED: 0, PENDING: 0, REJECTED: 0 };
-    stageItems.forEach((i) => {
-      const st = String(i.approval_status || "").toUpperCase();
-      if (st in byApproval) byApproval[st] += i.value ?? 0;
-      else byApproval.PENDING += i.value ?? 0;
-    });
-    return [
-      { label: "Approved", count: byApproval.APPROVED, color: SEMANTIC_COLORS.entitled },
-      { label: "Pending", count: byApproval.PENDING, color: SEMANTIC_COLORS.pending },
-      { label: "Rejected", count: byApproval.REJECTED, color: SEMANTIC_COLORS.failed },
-    ].map((r) => ({
-      ...r,
-      pct: stageTotal > 0 ? Number(((r.count / stageTotal) * 100).toFixed(1)) : 0,
-    }));
-  }, [stageItems, stageTotal]);
-
-  // 6. Daily disbursement trend: stacked columns (daily vs prior cumulative)
-  const trendStackedOption = useMemo(
-    () => ({
-      color: [SEMANTIC_COLORS.entitled, SEMANTIC_COLORS.declared],
-      tooltip: { trigger: "axis" },
-      legend: { top: 0, right: 0, itemWidth: 10, itemHeight: 10, textStyle: { fontSize: 11, color: AXIS_TEXT } },
-      grid: { left: 40, right: 12, top: 28, bottom: 26 },
-      xAxis: {
-        type: "category",
-        data: trendItems.map((i) => String(i.date).slice(5)),
-        axisLine: { lineStyle: { color: GRID_LINE } },
-        axisLabel: { fontSize: 11, color: AXIS_TEXT },
-      },
-      yAxis: {
-        type: "value",
-        splitLine: { lineStyle: { color: GRID_LINE } },
-        axisLabel: { fontSize: 11, color: AXIS_TEXT },
-      },
-      series: [
-        {
-          name: "Daily UGX",
-          type: "bar",
-          stack: "ugx",
-          barMaxWidth: 22,
-          data: trendItems.map((i) => Number(i.daily_amount ?? 0)),
-        },
-        {
-          name: "Prior Cumul.",
-          type: "bar",
-          stack: "ugx",
-          barMaxWidth: 22,
-          data: trendItems.map((i) => Math.max(0, Number(i.cumulative_amount ?? 0) - Number(i.daily_amount ?? 0))),
-        },
-      ],
-    }),
-    [trendItems]
-  );
-
-  // Expanded modal config
   const expandedModalConfig = useMemo(() => {
+    if (selectedPerson) {
+      return {
+        title: `Beneficiary ${selectedPerson.masked_id}`,
+        subtitle: `${formatCodeLabel(selectedPerson.sex)} · Age ${selectedPerson.age_group} · ${formatCodeLabel(selectedPerson.settlement)} (${formatCodeLabel(selectedPerson.region)})`,
+        columns: ["Programme", "Cycle", "Approval", "Payment", "Received (UGX)"],
+        rows: (selectedPerson.history || []).map((h) => [
+          h.programme,
+          h.cycle_name,
+          formatCodeLabel(h.approval_status),
+          formatCodeLabel(h.payment_status),
+          Number(h.amount_ugx || 0).toLocaleString(),
+        ]),
+        renderChart: null,
+      };
+    }
     if (!expandedPanel) return null;
     const configs = {
-      cycles: {
-        title: "Cycle Breakdown",
-        option: cycleBarOption,
-        columns: ["Programme", "Cycle", "Type", "Declared", "Entitled", "Fund"],
-        rows: cycItems.map((c) => [
-          c.programme,
-          c.cycle_name,
-          c.benefit_type === "COMMODITY" ? `In-kind (${c.measurement_unit})` : "Cash (UGX)",
-          fmtCell(c.declared),
-          fmtCell(c.entitled),
-          `${Number(c.total_fund || 0).toLocaleString()} ${c.measurement_unit}`,
-        ]),
+      journey: {
+        title: "Beneficiary journey",
+        option: journeyOption,
+        columns: ["Stage", "People"],
+        rows: journeyItems.map((j) => [j.stage, fmtCell(j)]),
       },
-      status: {
-        title: "Envelope & Batch Status",
-        option: statusRingOption,
-        columns: ["Status", "Count"],
-        rows: statusItems.map((s) => [formatCodeLabel(s.label), fmtCell(s)]),
+      statusProg: {
+        title: "Status by programme",
+        option: progStackedOption,
+        columns: ["Programme", "Approved", "Pending", "Rejected", "Total"],
+        rows: progStatusItems.map((p) => [p.programme, fmtCell(p.approved), fmtCell(p.pending), fmtCell(p.rejected), fmtCell(p.total)]),
       },
-      bands: {
-        title: "Entitlement Bands (UGX)",
-        option: bandsAreaOption,
-        columns: ["Band (UGX)", "Beneficiaries"],
-        rows: bandItems.map((b) => [b.label, fmtCell(b)]),
+      paid: {
+        title: "Paid vs not yet paid",
+        option: paidRingOption,
+        columns: ["Status", "People"],
+        rows: [
+          ["Received payment", fmtCell(paidData.received)],
+          ["Not yet paid", fmtCell(paidData.not_paid)],
+        ],
       },
-      programmes: {
-        title: "Funds by Programme",
-        option: progBarsOption,
-        columns: ["Programme", "Cycles", "Cash Total (UGX)", "Blocked (UGX)", "Note"],
-        rows: topProgs.map((p) => [
-          p.programme,
-          fmtCell(p.disbursement_cycles),
-          Number(p.total_fund_ugx || 0).toLocaleString(),
-          Number(p.blocked_fund_ugx || 0).toLocaleString(),
-          p.commodity_qty > 0 ? `${p.commodity_qty} ${p.commodity_unit} (in-kind)` : p.note,
-        ]),
+      pyramid: {
+        title: "Who is covered",
+        option: pyramidOption,
+        columns: ["Age group", "Female", "Male"],
+        rows: pyramidItems.map((r) => [r.age_group, fmtCell(r.female), fmtCell(r.male)]),
       },
-      stages: {
-        title: "Approval & List Stage",
+      map: {
+        title: "Beneficiaries by district",
+        subtitle: "Rhino Camp spans Madi-Okollo and Terego; shown under Madi-Okollo",
         option: null,
-        columns: ["Stage", "Approval", "Lists"],
-        rows: stageItems.map((s) => [
-          formatCodeLabel(s.list_stage),
-          formatCodeLabel(s.approval_status),
-          fmtCell(s),
-        ]),
+        columns: ["Region", "District / Unmatched", "Settlements", "Beneficiaries"],
+        rows: [
+          ...(distData.items || []).map((d) => [
+            formatCodeLabel(d.region),
+            d.district,
+            (d.settlements || []).map(formatCodeLabel).join(", "),
+            fmtCell(d),
+          ]),
+          ...(distData.unmapped || []).map((u) => [
+            formatCodeLabel(u.region),
+            `${formatCodeLabel(u.settlement)} (not in GeoJSON)`,
+            formatCodeLabel(u.settlement),
+            fmtCell(u),
+          ]),
+          ["—", "Not recorded", "—", fmtCell(distData.not_recorded_count)],
+        ],
       },
-      trend: {
-        title: "Disbursement Trend (UGX)",
-        option: trendStackedOption,
-        columns: ["Date", "Daily (UGX)", "Cumulative (UGX)"],
-        rows: trendItems.map((t) => [
-          t.date,
-          Number(t.daily_amount || 0).toLocaleString(),
-          Number(t.cumulative_amount || 0).toLocaleString(),
-        ]),
+      failures: {
+        title: "Why rejected or failed",
+        option: failureItems.length ? failureOption : null,
+        columns: ["Reason / Status", "Lists"],
+        rows: failureItems.length
+          ? failureItems.map((f) => [formatCodeLabel(f.reason), fmtCell(f)])
+          : [["No rejections or failures", "0"]],
       },
-      rankedCycles: {
-        title: "Disbursement Cycles",
-        option: cycleBarOption,
-        columns: ["Cycle", "Declared", "Entitled", "Fund"],
-        rows: cycItems.map((c) => [
-          c.label,
-          fmtCell(c.declared),
-          fmtCell(c.entitled),
-          `${Number(c.total_fund || 0).toLocaleString()} ${c.measurement_unit}`,
+      list: {
+        title: "Beneficiaries",
+        option: null,
+        columns: ["ID", "Sex", "Age", "Settlement", "Programme", "Approval", "Payment", "UGX"],
+        rows: (listData.items || []).map((r) => [
+          r.masked_id,
+          formatCodeLabel(r.sex),
+          r.age_group,
+          formatCodeLabel(r.settlement),
+          r.programme,
+          formatCodeLabel(r.approval_status),
+          formatCodeLabel(r.payment_status),
+          Number(r.amount_received_ugx || 0).toLocaleString(),
         ]),
       },
     };
@@ -475,6 +564,7 @@ export default function PbmsDashboard() {
     if (!cfg) return null;
     return {
       title: cfg.title,
+      subtitle: cfg.subtitle,
       columns: cfg.columns,
       rows: cfg.rows,
       renderChart: cfg.option
@@ -482,22 +572,22 @@ export default function PbmsDashboard() {
         : null,
     };
   }, [
+    selectedPerson,
     expandedPanel,
-    cycleBarOption,
-    cycItems,
-    statusRingOption,
-    statusItems,
-    bandsAreaOption,
-    bandItems,
-    progBarsOption,
-    topProgs,
-    stageItems,
-    trendStackedOption,
-    trendItems,
+    journeyOption,
+    journeyItems,
+    progStackedOption,
+    progStatusItems,
+    paidRingOption,
+    paidData,
+    pyramidOption,
+    pyramidItems,
+    distData,
+    failureItems,
+    failureOption,
+    listData.items,
     loading,
   ]);
-
-  const rankedMaxFund = Math.max(1, ...cycItems.map((c) => Number(c.total_fund || 0)));
 
   return (
     <DashboardShell
@@ -506,15 +596,27 @@ export default function PbmsDashboard() {
       loading={loading}
       error={error}
       activeFilterCount={activeFilterCount}
-      onClearFilters={() => setFilters({})}
+      onClearFilters={() => {
+        setFilters({});
+        setSearchQ("");
+      }}
       onRefresh={() => setRefreshTick((n) => n + 1)}
       kpiCards={kpiCards}
       expandedPanel={expandedModalConfig}
-      onCloseExpanded={() => setExpandedPanel(null)}
+      onCloseExpanded={() => {
+        setExpandedPanel(null);
+        setSelectedPerson(null);
+      }}
       returnFocusRef={lastExpandBtnRef}
       filterControls={(dispatchSide) =>
         DASHBOARD_CONFIGS.pbms.filterDefs.map((fd) => {
-          const opts = fd.key === "cycle_name" ? pbmsCycles : filtersMeta?.[fd.metaKey] || [];
+          const opts =
+            fd.key === "cycle_name"
+              ? pbmsCycles
+              : fd.key === "settlement"
+                ? settlementOptions
+                : filtersMeta?.[fd.metaKey] || [];
+          const needsLabel = fd.key !== "programme" && fd.key !== "cycle_name" && fd.key !== "age_group";
           return (
             <SidebarSelect
               key={fd.key}
@@ -522,7 +624,7 @@ export default function PbmsDashboard() {
               label={fd.label}
               value={filters[fd.key] || ""}
               options={opts}
-              formatOption={fd.key === "list_stage" || fd.key === "approval_status" ? formatCodeLabel : undefined}
+              formatOption={needsLabel ? formatCodeLabel : undefined}
               onChange={(v) => setFilter(fd.key, v)}
               onSelectOpen={() => dispatchSide({ type: "SELECT_OPEN" })}
               onSelectClose={() => dispatchSide({ type: "SELECT_CLOSE" })}
@@ -532,147 +634,128 @@ export default function PbmsDashboard() {
       }
       panelsContent={
         <>
-          {/* 1. Cycle Breakdown (grouped columns) */}
+          {/* 1. Beneficiary journey (funnel) */}
           <EChartCard
-            title="Cycle Breakdown"
+            title="Beneficiary journey"
             loading={loading}
-            isEmpty={!cycItems.length}
-            option={cycleBarOption}
-            headerAction={<ExpandBtn title="Cycle Breakdown" onClick={(e) => openPanel("cycles", e)} />}
+            isEmpty={!journeyItems.length}
+            option={journeyOption}
+            headerAction={<ExpandBtn title="Beneficiary journey" onClick={(e) => openPanel("journey", e)} />}
           />
 
-          {/* 2. Envelope & Batch Status (ring gauge + readable pills) */}
-          <ChartPanel
-            title="Envelope & Batch Status"
-            onExpand={(e) => openPanel("status", e)}
-          >
+          {/* 2. Status by programme (stacked columns) */}
+          <EChartCard
+            title="Status by programme"
+            loading={loading}
+            isEmpty={!progStatusItems.length}
+            option={progStackedOption}
+            headerAction={<ExpandBtn title="Status by programme" onClick={(e) => openPanel("statusProg", e)} />}
+          />
+
+          {/* 3. Paid vs not yet paid (ring gauge) */}
+          <ChartPanel title="Paid vs not yet paid" onExpand={(e) => openPanel("paid", e)}>
             {loading ? (
               <div className="empty-state" role="status">Loading…</div>
-            ) : !statusItems.length ? (
-              <div className="empty-state">No records match the selected filters.</div>
+            ) : !paidTot ? (
+              <div className="empty-state">No beneficiaries match filters.</div>
             ) : (
               <div className="ov-legal-wrap">
                 <div className="ov-legal-gauge">
-                  <EChartCard title="" loading={false} isEmpty={false} option={statusRingOption} />
+                  <EChartCard title="" loading={false} isEmpty={false} option={paidRingOption} />
                 </div>
                 <div className="ov-pill-legend">
-                  {statusItems.map((s, idx) => (
-                    <span className="ov-pill" key={s.label}>
-                      <span
-                        className="ov-pill-dot"
-                        style={{
-                          backgroundColor: String(s.label).includes("complete")
-                            ? SEMANTIC_COLORS.entitled
-                            : String(s.label).includes("failed")
-                              ? SEMANTIC_COLORS.failed
-                              : CAT_PALETTE[idx % CAT_PALETTE.length],
-                        }}
-                      />
-                      <span>{formatCodeLabel(s.label)}</span>
-                      <strong>{fmtCell(s)}</strong>
-                    </span>
-                  ))}
+                  <span className="ov-pill">
+                    <span className="ov-pill-dot" style={{ backgroundColor: SEMANTIC_COLORS.reconciled }} />
+                    <span>Received payment</span>
+                    <strong>{fmtCell(paidData.received)}</strong>
+                  </span>
+                  <span className="ov-pill">
+                    <span className="ov-pill-dot" style={{ backgroundColor: SEMANTIC_COLORS.unknown }} />
+                    <span>Not yet paid</span>
+                    <strong>{fmtCell(paidData.not_paid)}</strong>
+                  </span>
                 </div>
               </div>
             )}
           </ChartPanel>
 
-          {/* 3. Entitlement Bands (smooth area) */}
-          <EChartCard
-            title="Entitlement Bands (UGX)"
-            loading={loading}
-            isEmpty={!bandItems.length}
-            emptyText="No entitlement rows match filters."
-            option={bandsAreaOption}
-            headerAction={<ExpandBtn title="Entitlement Bands (UGX)" onClick={(e) => openPanel("bands", e)} />}
-          />
-
-          {/* Tall Right Panel (29%): Ranked Disbursement Cycles */}
+          {/* Tall Right Panel (29%): Beneficiaries list */}
           <ChartPanel
-            title="Disbursement Cycles"
-            subtitle="Cash cycles in UGX; commodity shown separately"
+            title="Beneficiaries"
+            subtitle={listEnabled ? `${listData.total ?? 0} masked records` : "List disabled"}
             className="ov-map-card"
-            onExpand={(e) => openPanel("rankedCycles", e)}
+            onExpand={(e) => openPanel("list", e)}
           >
-            {loading ? (
-              <div className="empty-state" role="status">Loading…</div>
-            ) : !cycItems.length ? (
-              <div className="empty-state">No disbursement cycles match filters.</div>
+            {!listEnabled ? (
+              <div className="empty-state">Beneficiary list is disabled by configuration.</div>
             ) : (
-              <div className="ov-cycles-list">
-                {cycItems.slice(0, 8).map((c) => {
-                  const pct = Math.round((Number(c.total_fund || 0) / rankedMaxFund) * 100);
-                  const isComm = c.benefit_type === "COMMODITY";
-                  return (
-                    <div className="ov-cycle-row" key={c.label}>
-                      <div className="ov-cycle-top">
-                        <span className="ov-cycle-name" title={c.label}>{c.cycle_name}</span>
-                        <span className="ov-cycle-amt">
-                          {Number(c.total_fund || 0).toLocaleString()} {c.measurement_unit}
-                        </span>
-                      </div>
-                      <div className="ov-cycle-bar-track">
-                        <div
-                          className="ov-cycle-bar-fill"
-                          style={{
-                            width: `${pct}%`,
-                            backgroundColor: isComm ? SEMANTIC_COLORS.shipped : SEMANTIC_COLORS.entitled,
-                          }}
-                        />
-                      </div>
-                      <div className="ov-cycle-meta">
-                        <span>{fmtCell(c.entitled)}/{fmtCell(c.declared)} entitled</span>
-                        <span className="ov-cycle-chip">{isComm ? "In-kind" : "Cash"}</span>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
+              <>
+                <input
+                  type="search"
+                  className="ov-ben-search"
+                  placeholder="Search ID suffix, settlement, programme…"
+                  aria-label="Search beneficiaries"
+                  value={searchQ}
+                  onChange={(e) => setSearchQ(e.target.value)}
+                />
+                {loading ? (
+                  <div className="empty-state" role="status">Loading…</div>
+                ) : !(listData.items || []).length ? (
+                  <div className="empty-state">No beneficiaries match filters.</div>
+                ) : (
+                  <div className="ov-cycles-list">
+                    {(listData.items || []).slice(0, 12).map((r, idx) => (
+                      <button
+                        type="button"
+                        className="ov-ben-row"
+                        key={`${r.masked_id}-${idx}`}
+                        onClick={(e) => {
+                          lastExpandBtnRef.current = e.currentTarget;
+                          setSelectedPerson(r);
+                        }}
+                      >
+                        <div className="ov-cycle-top">
+                          <span className="ov-cycle-name">{r.masked_id} · {formatCodeLabel(r.sex)} · {r.age_group}</span>
+                          <span className="ov-cycle-amt">{Number(r.amount_received_ugx || 0).toLocaleString()} UGX</span>
+                        </div>
+                        <div className="ov-cycle-meta">
+                          <span>{formatCodeLabel(r.settlement)} · {r.programme}</span>
+                          <span className="ov-cycle-chip">{formatCodeLabel(r.payment_status)}</span>
+                        </div>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </>
             )}
           </ChartPanel>
 
-          {/* 4. Funds by Programme (thin progress bars) */}
+          {/* 4. Who is covered (population pyramid) */}
           <EChartCard
-            title="Funds by Programme"
+            title="Who is covered"
             loading={loading}
-            isEmpty={!topProgs.length}
-            option={progBarsOption}
-            headerAction={<ExpandBtn title="Funds by Programme" onClick={(e) => openPanel("programmes", e)} />}
+            isEmpty={!pyramidItems.length}
+            option={pyramidOption}
+            headerAction={<ExpandBtn title="Who is covered" onClick={(e) => openPanel("pyramid", e)} />}
           />
 
-          {/* 5. Approval & List Stage (small rings) */}
+          {/* 5. Beneficiaries by district (Uganda choropleth map) */}
           <ChartPanel
-            title="Approval & List Stage"
-            subtitle="Beneficiary lists by approval"
-            onExpand={(e) => openPanel("stages", e)}
+            title="Beneficiaries by district"
+            subtitle="Rhino Camp spans Madi-Okollo and Terego; shown under Madi-Okollo"
+            onExpand={(e) => openPanel("map", e)}
           >
-            {loading ? (
-              <div className="empty-state" role="status">Loading…</div>
-            ) : !stageItems.length ? (
-              <div className="empty-state">No beneficiary lists match filters.</div>
-            ) : (
-              <div className="ov-mini-rings-grid">
-                {stageRings.map((r) => (
-                  <div className="ov-hh-gauge-item" key={r.label}>
-                    <div className="ov-hh-ring-wrap">
-                      <MiniRing pct={r.pct} color={r.color} size={48} />
-                      <span className="ov-hh-ring-pct">{r.count}</span>
-                    </div>
-                    <span className="ov-hh-gauge-label">{r.label}</span>
-                  </div>
-                ))}
-              </div>
-            )}
+            <BeneficiariesMap districtsData={distData} loading={loading} />
           </ChartPanel>
 
-          {/* 6. Disbursement Trend (stacked columns) */}
+          {/* 6. Why rejected or failed (thin progress bars) */}
           <EChartCard
-            title="Disbursement Trend (UGX)"
+            title="Why rejected or failed"
             loading={loading}
-            isEmpty={!trendItems.length}
-            emptyText="No disbursement trend data for filters."
-            option={trendStackedOption}
-            headerAction={<ExpandBtn title="Disbursement Trend (UGX)" onClick={(e) => openPanel("trend", e)} />}
+            isEmpty={!failureItems.length}
+            emptyText="No rejections or failures"
+            option={failureOption}
+            headerAction={<ExpandBtn title="Why rejected or failed" onClick={(e) => openPanel("failures", e)} />}
           />
         </>
       }

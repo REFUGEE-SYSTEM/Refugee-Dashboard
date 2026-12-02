@@ -441,3 +441,35 @@ def build_bridge_envelopes_overview_sql(
     ORDER BY e.created_at DESC, e.benefit_program_mnemonic ASC
     """.strip()
     return sql, params
+
+
+AGE_GROUP_ORDER = ("0-4", "5-11", "12-17", "18-59", "60+")
+
+
+def mask_functional_id(func_id: Optional[str]) -> str:
+    """Return a masked identifier (e.g. RF-••••5074) with only the last 4 characters."""
+    raw = (func_id or "").strip()
+    if len(raw) < 4:
+        return "RF-••••"
+    suffix = raw[-4:]
+    prefix = "RF-" if raw.upper().startswith("RF-") else ""
+    return f"{prefix}••••{suffix}"
+
+
+def age_group_from_birth_date(birth_date: Any, today: Any = None) -> str:
+    """Map a birth_date to an aggregate age band without exposing exact age or DOB."""
+    if birth_date is None:
+        return "Unknown"
+    from datetime import date
+
+    ref = today or date.today()
+    years = ref.year - birth_date.year - ((ref.month, ref.day) < (birth_date.month, birth_date.day))
+    if years < 5:
+        return "0-4"
+    if years < 12:
+        return "5-11"
+    if years < 18:
+        return "12-17"
+    if years < 60:
+        return "18-59"
+    return "60+"

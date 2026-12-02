@@ -39,7 +39,7 @@ class TestUiHeaderLogo(unittest.TestCase):
             pbms_jsx = f.read()
         for removed in ("html2canvas", "Export CSV", "Screenshot", "handleBack"):
             self.assertNotIn(removed, pbms_jsx)
-        for marker in ('type: "bar"', 'type: "gauge"', 'type: "line"', "showBackground: true", 'stack: "ugx"'):
+        for marker in ('type: "funnel"', 'type: "gauge"', 'stack: "status"', 'stack: "pop"', "showBackground: true", "uganda-districts"):
             self.assertIn(marker, pbms_jsx)
 
     def test_styles_css_defines_header_flag_and_clean_title(self):
@@ -256,7 +256,7 @@ class TestUiHeaderLogo(unittest.TestCase):
     def test_pbms_and_bridge_dashboards_titles_panels_and_semantic_palette(self):
         with open(os.path.join(ROOT, "ui", "src", "config", "dashboards.js"), encoding="utf-8") as f:
             dash_js = f.read()
-        for title in ("Refugee Registered Dashboard", "Refugee Programme Dashboard", "Refugee Payments Dashboard"):
+        for title in ("Refugee Registered Dashboard", "Refugee Beneficiaries Dashboard", "Refugee Payments Dashboard"):
             self.assertIn(title, dash_js)
         self.assertEqual(dash_js.count("Refugee Uganda"), 3)
 
