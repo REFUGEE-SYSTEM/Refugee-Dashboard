@@ -112,6 +112,9 @@ endpoints = [
     "/api/pbms/charts/top-programmes",
     "/api/pbms/charts/stage-summary",
     "/api/pbms/charts/trend",
+    "/api/pbms/beneficiaries/filters",
+    "/api/pbms/beneficiaries/summary",
+    "/api/pbms/beneficiaries/list",
     "/api/bridge/filters",
     "/api/bridge/kpis",
     "/api/bridge/charts/funnel",
@@ -120,14 +123,26 @@ endpoints = [
     "/api/bridge/charts/recon-errors",
     "/api/bridge/charts/bank-ledger",
     "/api/bridge/charts/envelopes-overview",
+    "/api/bridge/charts/programme-cycle",
+    "/api/bridge/charts/time-to-pay",
+    "/api/bridge/charts/by-region",
 ]
+import re
+uuid_re = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", re.I)
 for ep in endpoints:
     with urllib.request.urlopen(f"{base}{ep}", timeout=10) as r:
         assert r.status == 200, f"{ep} -> {r.status}"
-        data = json.loads(r.read().decode())
+        raw_text = r.read().decode()
+        data = json.loads(raw_text)
         check_no_pii(data, ep)
         if ep == "/api/registry/kpis":
             assert "small_count_threshold" in data, "missing small_count_threshold in /api/registry/kpis"
+        if ep == "/api/pbms/beneficiaries/list":
+            assert "RF-DEMO" not in raw_text, "Unmasked RF-DEMO found in /api/pbms/beneficiaries/list"
+            assert not uuid_re.search(raw_text), "UUID found in /api/pbms/beneficiaries/list"
+            for row in data.get("items", []):
+                mid = str(row.get("masked_id") or "")
+                assert mid.startswith("RF-\u2022\u2022\u2022\u2022"), f"Invalid masked_id: {mid}"
     print(f"[PASS] API {ep} -> HTTP 200 (PII-free JSON)")
 PY
 

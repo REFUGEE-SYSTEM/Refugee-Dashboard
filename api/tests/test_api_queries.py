@@ -4,13 +4,23 @@ import unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
+from datetime import date
 from app.cache import TTLCache
-from app.location_mapping import HIGHLIGHTED_DISTRICTS, SETTLEMENT_TO_DISTRICT, load_geojson_districts, map_settlement_to_district
+from app.config import Settings
+from app.location_mapping import (
+    HIGHLIGHTED_DISTRICTS,
+    SETTLEMENT_TO_DISTRICT,
+    district_filter_keys,
+    load_geojson_districts,
+    map_settlement_to_district,
+)
 from app.queries import (
+    AGE_GROUP_ORDER,
     FORBIDDEN_PII_KEYS,
     BridgeFilters,
     PbmsFilters,
     RegistryFilters,
+    age_group_from_birth_date,
     build_bgtask_where,
     build_bridge_bank_ledger_sql,
     build_bridge_daily_disbursed_sql,
@@ -26,6 +36,7 @@ from app.queries import (
     build_registry_grouped_sql,
     build_registry_hh_size_buckets_sql,
     build_registry_kpi_sql,
+    mask_functional_id,
     suppress_count,
 )
 
@@ -179,6 +190,45 @@ class TestApiQueries(unittest.TestCase):
 
         self.assertIn("disbursement_error_recons", build_bridge_recon_errors_sql())
         self.assertIn("accounting_logs", build_bridge_bank_ledger_sql())
+
+    def test_beneficiary_masking_age_groups_and_rhino_camp_mapping(self):
+        self.assertEqual(mask_functional_id("RF-2026-00001234"), "RF-\u2022\u2022\u2022\u20221234")
+        self.assertEqual(mask_functional_id("1234"), "\u2022\u2022\u2022\u20221234")
+        self.assertEqual(mask_functional_id("ab"), "RF-\u2022\u2022\u2022\u2022")
+        self.assertEqual(mask_functional_id(""), "RF-\u2022\u2022\u2022\u2022")
+        self.assertNotIn("0000", mask_functional_id("RF-2026-00001234"))
+
+        today = date(2026, 12, 2)
+        self.assertEqual(age_group_from_birth_date(date(2024, 1, 1), today), "0-4")
+        self.assertEqual(age_group_from_birth_date(date(2019, 1, 1), today), "5-11")
+        self.assertEqual(age_group_from_birth_date(date(2014, 1, 1), today), "12-17")
+        self.assertEqual(age_group_from_birth_date(date(2005, 1, 1), today), "18-59")
+        self.assertEqual(age_group_from_birth_date(date(1980, 1, 1), today), "18-59")
+        self.assertEqual(age_group_from_birth_date(date(1950, 1, 1), today), "60+")
+        self.assertEqual(age_group_from_birth_date(None, today), "Unknown")
+        self.assertEqual(AGE_GROUP_ORDER, ("0-4", "5-11", "12-17", "18-59", "60+"))
+
+        madi_keys = district_filter_keys("Madi Okollo")
+        self.assertIn("RHINO CAMP", madi_keys)
+        self.assertIn("MADI OKOLLO", madi_keys)
+
+    def test_beneficiary_list_enabled_setting_and_pii_free_contract(self):
+        self.assertTrue(Settings().beneficiary_list_enabled)
+        self.assertFalse(Settings(beneficiary_list_enabled=False).beneficiary_list_enabled)
+
+        allowed_row_keys = {
+            "masked_id",
+            "programme",
+            "list_status",
+            "payment_status",
+            "amount_ugx",
+            "settlement",
+            "district",
+            "age_group",
+            "gender",
+            "cycle_name",
+        }
+        self.assertTrue(allowed_row_keys.isdisjoint(FORBIDDEN_PII_KEYS))
 
 
 if __name__ == "__main__":

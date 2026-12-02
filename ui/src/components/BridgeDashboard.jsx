@@ -3,7 +3,6 @@ import EChartCard from "./EChartCard.jsx";
 import DashboardShell from "./shared/DashboardShell.jsx";
 import ChartPanel from "./shared/ChartPanel.jsx";
 import ExpandBtn from "./shared/ExpandBtn.jsx";
-import MiniRing from "./shared/MiniRing.jsx";
 import { SidebarSelect } from "./shared/DashboardSidebar.jsx";
 import { formatCodeLabel } from "../config/labels.js";
 import { DASHBOARD_CONFIGS } from "../config/dashboards.js";
@@ -54,9 +53,10 @@ export default function BridgeDashboard() {
       funnel: `/api/bridge/charts/funnel${qs}`,
       paymentStage: `/api/bridge/charts/payment-stage${qs}`,
       daily: `/api/bridge/charts/daily-disbursed${qs}`,
-      reconErrors: "/api/bridge/charts/recon-errors",
+      progCycle: `/api/bridge/charts/programme-cycle${qs}`,
+      timeToPay: `/api/bridge/charts/time-to-pay${qs}`,
       bankLedger: "/api/bridge/charts/bank-ledger",
-      envelopes: `/api/bridge/charts/envelopes-overview${qs}`,
+      byRegion: `/api/bridge/charts/by-region${qs}`,
     };
 
     Promise.all(Object.entries(endpoints).map(async ([k, url]) => [k, await fetchJson(url)]))
@@ -99,11 +99,14 @@ export default function BridgeDashboard() {
   const funnelItems = data.funnel?.items || [];
   const stageItems = data.paymentStage?.items || [];
   const dailyItems = data.daily?.items || [];
-  const errorItems = data.reconErrors?.items || [];
+  const progCycleItems = data.progCycle?.items || [];
+  const ttpItems = data.timeToPay?.items || [];
+  const ttpAvgSec = data.timeToPay?.avg_sec;
   const ledgerItems = data.bankLedger?.items || [];
-  const envItems = data.envelopes?.items || [];
+  const regionItems = data.byRegion?.items || [];
 
   const revRate = Number(k.reversal_or_failure_rate?.value ?? 0);
+  const successRate = Number(k.success_rate?.value ?? 0);
 
   const kpiCards = useMemo(
     () => [
@@ -115,11 +118,12 @@ export default function BridgeDashboard() {
         small: isSmallGroup(k.declared_disbursements),
       },
       {
-        tone: "violet",
-        label: "Shipped to bank",
-        value: fmtCell(k.shipped_to_bank),
-        sub: "Dispatched to sponsor bank",
-        small: isSmallGroup(k.shipped_to_bank),
+        tone: "amber",
+        label: "Pending payments",
+        value: fmtCell(k.pending_payments),
+        sub: "Awaiting reconciliation",
+        title: "Declared disbursements not yet reconciled or reversed.",
+        small: isSmallGroup(k.pending_payments),
       },
       {
         tone: "emerald",
@@ -130,16 +134,19 @@ export default function BridgeDashboard() {
         small: isSmallGroup(k.reconciled),
       },
       {
+        tone: "violet",
+        label: "Success rate",
+        value: `${successRate}%`,
+        sub: "Reconciled / declared",
+        ringPct: successRate,
+        ringColor: SEMANTIC_COLORS.reconciled,
+        title: "Success rate = reconciled disbursements divided by declared disbursements (capped at 100%).",
+      },
+      {
         tone: "olive",
         label: "Total disbursed (UGX)",
         value: fmtCell(k.total_disbursed_ugx),
-        sub: "Declared envelope total",
-      },
-      {
-        tone: "amber",
-        label: "Avg time to reconcile",
-        value: formatDurationSeconds(k.avg_sec_to_reconcile),
-        sub: "Envelope to reconciliation",
+        sub: "Declared cash total",
       },
       {
         tone: "rose",
@@ -150,10 +157,10 @@ export default function BridgeDashboard() {
         ringColor: SEMANTIC_COLORS.reversed,
       },
     ],
-    [k, revRate]
+    [k, revRate, successRate]
   );
 
-  // 1. Payment Stage: ring gauge
+  // 1. Payment Stage: ring gauge (current stage vs cumulative shipped in subtitle)
   const totalStageCnt = stageItems.reduce((acc, i) => acc + (i.value ?? 0), 0);
   const reconciledStageCnt = stageItems
     .filter((i) => i.label === "RECONCILED")
@@ -165,7 +172,7 @@ export default function BridgeDashboard() {
       tooltip: {
         trigger: "item",
         formatter: () =>
-          stageItems.map((i) => `${formatCodeLabel(i.label)}: ${fmtCell(i)}`).join("<br/>"),
+          stageItems.map((i) => `Current stage · ${formatCodeLabel(i.label)}: ${fmtCell(i)}`).join("<br/>"),
       },
       series: [
         {
@@ -175,13 +182,7 @@ export default function BridgeDashboard() {
           radius: "90%",
           center: ["50%", "50%"],
           pointer: { show: false },
-          progress: {
-            show: true,
-            overlap: false,
-            roundCap: true,
-            clip: false,
-            itemStyle: { color: SEMANTIC_COLORS.reconciled },
-          },
+          progress: { show: true, roundCap: true, itemStyle: { color: SEMANTIC_COLORS.reconciled } },
           axisLine: { lineStyle: { width: 12, color: [[1, GRID_LINE]] } },
           splitLine: { show: false },
           axisTick: { show: false },
@@ -191,14 +192,7 @@ export default function BridgeDashboard() {
               value: reconciledStagePct,
               name: "Reconciled",
               title: { offsetCenter: ["0%", "38%"], fontSize: 10, color: AXIS_TEXT },
-              detail: {
-                valueAnimation: true,
-                offsetCenter: ["0%", "-24%"],
-                fontSize: 15,
-                fontWeight: 800,
-                color: PRIMARY_INK,
-                formatter: "{value}%",
-              },
+              detail: { valueAnimation: true, offsetCenter: ["0%", "-24%"], fontSize: 15, fontWeight: 800, color: PRIMARY_INK, formatter: "{value}%" },
             },
           ],
         },
@@ -243,36 +237,70 @@ export default function BridgeDashboard() {
     [dailyItems]
   );
 
-  // 3. Reconciliation Errors: thin progress bars
-  const errBarsOption = useMemo(() => {
-    const maxErr = Math.max(1, ...errorItems.map((e) => e.value ?? 0));
-    return {
-      tooltip: { trigger: "axis" },
-      grid: { left: 120, right: 32, top: 12, bottom: 16 },
-      xAxis: { type: "value", max: maxErr, show: false },
-      yAxis: {
-        type: "category",
-        inverse: true,
-        data: errorItems.map((e) => formatCodeLabel(e.label)),
-        axisLine: { show: false },
-        axisTick: { show: false },
-        axisLabel: { fontSize: 11, color: PRIMARY_INK, width: 110, overflow: "truncate" },
+  // 3. Amount by programme & cycle: Treemap
+  const treemapOption = useMemo(
+    () => ({
+      color: CAT_PALETTE,
+      tooltip: {
+        trigger: "item",
+        formatter: (p) => `<b>${p.name}</b><br/>Amount: ${Number(p.value || 0).toLocaleString()} UGX`,
       },
       series: [
         {
-          type: "bar",
-          barWidth: 10,
-          showBackground: true,
-          backgroundStyle: { color: "#EEF2F6", borderRadius: 6 },
-          itemStyle: { color: SEMANTIC_COLORS.error, borderRadius: 6 },
-          label: { show: true, position: "right", fontSize: 11, fontWeight: 700, color: PRIMARY_INK },
-          data: errorItems.map((e) => e.value ?? 0),
+          type: "treemap",
+          left: 4,
+          right: 4,
+          top: 4,
+          bottom: 4,
+          roam: false,
+          nodeClick: false,
+          breadcrumb: { show: false },
+          label: { show: true, fontSize: 10.5, formatter: "{b}\n{c} UGX" },
+          data: progCycleItems.map((it, idx) => ({
+            name: `${it.cycle_name}`,
+            value: Number(it.amount_ugx || 0),
+            itemStyle: { color: CAT_PALETTE[idx % CAT_PALETTE.length] },
+          })),
         },
       ],
-    };
-  }, [errorItems]);
+    }),
+    [progCycleItems]
+  );
 
-  // 4. Bank Ledger: stacked columns (Debits vs Credits)
+  // 4. Time to pay: histogram bars
+  const ttpHistOption = useMemo(
+    () => ({
+      color: [SEMANTIC_COLORS.shipped],
+      tooltip: { trigger: "axis" },
+      grid: { left: 34, right: 12, top: 22, bottom: 24 },
+      xAxis: {
+        type: "category",
+        data: ttpItems.map((i) => i.bucket),
+        axisLine: { lineStyle: { color: GRID_LINE } },
+        axisLabel: { fontSize: 10.5, color: AXIS_TEXT, interval: 0 },
+      },
+      yAxis: {
+        type: "value",
+        splitNumber: 3,
+        minInterval: 1,
+        max: (v) => Math.ceil((v.max || 1) * 1.25),
+        splitLine: { lineStyle: { color: GRID_LINE } },
+        axisLabel: { fontSize: 11, color: AXIS_TEXT },
+      },
+      series: [
+        {
+          name: "Disbursements",
+          type: "bar",
+          barMaxWidth: 28,
+          label: { show: true, position: "top", fontSize: 11, fontWeight: 700, color: PRIMARY_INK },
+          data: ttpItems.map((i) => i.value ?? 0),
+        },
+      ],
+    }),
+    [ttpItems]
+  );
+
+  // 5. Bank Ledger: stacked columns (Debits vs Credits)
   const ledgerStackedOption = useMemo(
     () => ({
       color: [SEMANTIC_COLORS.credit, SEMANTIC_COLORS.debit],
@@ -292,45 +320,52 @@ export default function BridgeDashboard() {
         axisLabel: { fontSize: 11, color: AXIS_TEXT },
       },
       series: [
-        {
-          name: "Amount (UGX)",
-          type: "bar",
-          stack: "ledger",
-          barMaxWidth: 28,
-          data: ledgerItems.map((i) => Number(i.total_amount ?? 0)),
-        },
-        {
-          name: "Tx count",
-          type: "bar",
-          stack: "ledger",
-          barMaxWidth: 28,
-          data: ledgerItems.map((i) => Number(i.value ?? 0)),
-        },
+        { name: "Amount (UGX)", type: "bar", stack: "ledger", barMaxWidth: 28, data: ledgerItems.map((i) => Number(i.total_amount ?? 0)) },
+        { name: "Tx count", type: "bar", stack: "ledger", barMaxWidth: 28, data: ledgerItems.map((i) => Number(i.value ?? 0)) },
       ],
     }),
     [ledgerItems]
   );
 
-  // 5. Funds Status per Envelope: small rings
-  const envCount = envItems.length;
-  const availCount = envItems.filter((e) => e.funds_available === "FUNDS_AVAILABLE").length;
-  const blockedCount = envItems.filter((e) => e.funds_blocked === "FUNDS_BLOCK_SUCCESS").length;
-  const fundsRings = [
-    {
-      label: "Funds available",
-      count: availCount,
-      pct: envCount > 0 ? Number(((availCount / envCount) * 100).toFixed(1)) : 0,
-      color: SEMANTIC_COLORS.available,
-    },
-    {
-      label: "Funds blocked",
-      count: blockedCount,
-      pct: envCount > 0 ? Number(((blockedCount / envCount) * 100).toFixed(1)) : 0,
-      color: SEMANTIC_COLORS.blocked,
-    },
-  ];
+  // 6. Payments by region & settlement: thin progress bars (top 6)
+  const topRegionItems = regionItems.slice(0, 6);
+  const regionBarsOption = useMemo(() => {
+    const maxCnt = Math.max(1, ...topRegionItems.map((r) => r.value ?? 0));
+    return {
+      tooltip: {
+        trigger: "axis",
+        formatter: (params) => {
+          const idx = params?.[0]?.dataIndex ?? 0;
+          const r = topRegionItems[idx];
+          if (!r) return "";
+          return `<b>${formatCodeLabel(r.settlement)}</b> (${formatCodeLabel(r.region)})<br/>Disbursements: ${fmtCell(r)}<br/>Amount: ${Number(r.amount_ugx || 0).toLocaleString()} UGX`;
+        },
+      },
+      grid: { left: 106, right: 32, top: 8, bottom: 12 },
+      xAxis: { type: "value", max: maxCnt, show: false },
+      yAxis: {
+        type: "category",
+        inverse: true,
+        data: topRegionItems.map((r) => formatCodeLabel(r.settlement)),
+        axisLine: { show: false },
+        axisTick: { show: false },
+        axisLabel: { fontSize: 11, color: PRIMARY_INK, width: 98, overflow: "truncate" },
+      },
+      series: [
+        {
+          type: "bar",
+          barWidth: 9,
+          showBackground: true,
+          backgroundStyle: { color: "#EEF2F6", borderRadius: 6 },
+          itemStyle: { color: SEMANTIC_COLORS.entitled, borderRadius: 6 },
+          label: { show: true, position: "right", fontSize: 11, fontWeight: 700, color: PRIMARY_INK },
+          data: topRegionItems.map((r) => r.value ?? 0),
+        },
+      ],
+    };
+  }, [topRegionItems]);
 
-  // 6. Payment Funnel (Tall Right Panel): funnel chart
+  // 7. Payment Funnel (Tall Right Panel): funnel chart
   const funnelOption = useMemo(
     () => ({
       color: [
@@ -356,19 +391,8 @@ export default function BridgeDashboard() {
           sort: "none",
           gap: 10,
           labelLayout: { moveOverlap: "shiftY" },
-          label: {
-            show: true,
-            position: "right",
-            fontSize: 10.5,
-            color: PRIMARY_INK,
-            fontWeight: 600,
-            formatter: "{b}: {c}",
-          },
-          labelLine: {
-            show: true,
-            length: 10,
-            lineStyle: { color: AXIS_TEXT },
-          },
+          label: { show: true, position: "right", fontSize: 10.5, color: PRIMARY_INK, fontWeight: 600, formatter: "{b}: {c}" },
+          labelLine: { show: true, length: 10, lineStyle: { color: AXIS_TEXT } },
           data: funnelItems.map((f) => ({ name: f.stage, value: f.value ?? 0 })),
         },
       ],
@@ -388,65 +412,41 @@ export default function BridgeDashboard() {
     const configs = {
       stage: {
         title: "Payment Stage",
+        subtitle: `Cumulative shipped to bank: ${fmtCell(k.shipped_to_bank)}`,
         option: stageRingOption,
-        columns: ["Stage", "Disbursements", "Amount (UGX)"],
-        rows: stageItems.map((s) => [
-          formatCodeLabel(s.label),
-          fmtCell(s),
-          Number(s.total_amount || 0).toLocaleString(),
-        ]),
+        columns: ["Current Stage", "Disbursements", "Amount (UGX)"],
+        rows: stageItems.map((s) => [formatCodeLabel(s.label), fmtCell(s), Number(s.total_amount || 0).toLocaleString()]),
       },
       daily: {
         title: "Disbursed per Day (UGX)",
         option: dailyAreaOption,
         columns: ["Date", "Disbursements", "Amount (UGX)"],
-        rows: dailyItems.map((d) => [
-          d.day,
-          fmtCell(d.disbursement_count),
-          Number(d.total_amount || 0).toLocaleString(),
-        ]),
+        rows: dailyItems.map((d) => [d.day, fmtCell(d.disbursement_count), Number(d.total_amount || 0).toLocaleString()]),
       },
-      errors: {
-        title: "Reconciliation Errors",
-        option: errorItems.length ? errBarsOption : null,
-        columns: ["Error Reason", "Count"],
-        rows: errorItems.length
-          ? errorItems.map((e) => [formatCodeLabel(e.label), fmtCell(e)])
-          : [["No reconciliation errors", "0"]],
+      treemap: {
+        title: "Amount by programme & cycle",
+        option: treemapOption,
+        columns: ["Programme", "Cycle", "Declared", "Amount (UGX)"],
+        rows: progCycleItems.map((p) => [p.programme, p.cycle_name, fmtCell(p.declared), Number(p.amount_ugx || 0).toLocaleString()]),
+      },
+      ttp: {
+        title: "Time to pay",
+        subtitle: `Average envelope to reconciliation: ${formatDurationSeconds(ttpAvgSec)}`,
+        option: ttpHistOption,
+        columns: ["Bucket", "Disbursements"],
+        rows: ttpItems.map((t) => [t.bucket, fmtCell(t)]),
       },
       ledger: {
         title: "Bank Ledger (Debits vs Credits)",
         option: ledgerStackedOption,
         columns: ["Type", "Transactions", "Amount (UGX)"],
-        rows: ledgerItems.map((l) => [
-          formatCodeLabel(l.label),
-          fmtCell(l),
-          Number(l.total_amount || 0).toLocaleString(),
-        ]),
+        rows: ledgerItems.map((l) => [formatCodeLabel(l.label), fmtCell(l), Number(l.total_amount || 0).toLocaleString()]),
       },
-      funds: {
-        title: "Funds Status per Envelope",
-        option: null,
-        columns: ["Date", "Programme", "Available", "Blocked"],
-        rows: envItems.map((e) => [
-          e.envelope_date,
-          e.programme,
-          formatCodeLabel(e.funds_available),
-          formatCodeLabel(e.funds_blocked),
-        ]),
-      },
-      envelopes: {
-        title: "Envelopes Overview",
-        option: null,
-        columns: ["Date", "Programme", "Declared", "Shipped", "Reconciled", "Amount (UGX)"],
-        rows: envItems.map((e) => [
-          e.envelope_date,
-          e.programme,
-          fmtCell(e.declared),
-          fmtCell(e.shipped),
-          fmtCell(e.reconciled),
-          Number(e.declared_amount || 0).toLocaleString(),
-        ]),
+      byRegion: {
+        title: "Payments by region & settlement",
+        option: regionBarsOption,
+        columns: ["Region", "Settlement", "Disbursements", "Amount (UGX)"],
+        rows: regionItems.map((r) => [formatCodeLabel(r.region), formatCodeLabel(r.settlement), fmtCell(r), Number(r.amount_ugx || 0).toLocaleString()]),
       },
       funnel: {
         title: "Payment Funnel",
@@ -459,6 +459,7 @@ export default function BridgeDashboard() {
     if (!cfg) return null;
     return {
       title: cfg.title,
+      subtitle: cfg.subtitle,
       columns: cfg.columns,
       rows: cfg.rows,
       renderChart: cfg.option
@@ -467,15 +468,20 @@ export default function BridgeDashboard() {
     };
   }, [
     expandedPanel,
+    k.shipped_to_bank,
     stageRingOption,
     stageItems,
     dailyAreaOption,
     dailyItems,
-    errorItems,
-    errBarsOption,
+    treemapOption,
+    progCycleItems,
+    ttpAvgSec,
+    ttpHistOption,
+    ttpItems,
     ledgerStackedOption,
     ledgerItems,
-    envItems,
+    regionBarsOption,
+    regionItems,
     funnelOption,
     funnelItems,
     loading,
@@ -501,77 +507,29 @@ export default function BridgeDashboard() {
       returnFocusRef={lastExpandBtnRef}
       filterControls={(dispatchSide) => (
         <>
-          <SidebarSelect
-            id="br-prog"
-            label="Programme"
-            value={filters.programme || ""}
-            options={filtersMeta?.programmes || []}
-            onChange={(v) => setFilter("programme", v)}
-            onSelectOpen={() => dispatchSide({ type: "SELECT_OPEN" })}
-            onSelectClose={() => dispatchSide({ type: "SELECT_CLOSE" })}
-          />
-          <SidebarSelect
-            id="br-code"
-            label="Benefit code"
-            value={filters.benefit_code || ""}
-            options={filtersMeta?.benefit_codes || []}
-            onChange={(v) => setFilter("benefit_code", v)}
-            onSelectOpen={() => dispatchSide({ type: "SELECT_OPEN" })}
-            onSelectClose={() => dispatchSide({ type: "SELECT_CLOSE" })}
-          />
-          <SidebarSelect
-            id="br-env"
-            label="Envelope"
-            value={filters.envelope_id || ""}
-            options={filtersMeta?.envelopes || []}
-            onChange={(v) => setFilter("envelope_id", v)}
-            onSelectOpen={() => dispatchSide({ type: "SELECT_OPEN" })}
-            onSelectClose={() => dispatchSide({ type: "SELECT_CLOSE" })}
-          />
+          <SidebarSelect id="br-prog" label="Programme" value={filters.programme || ""} options={filtersMeta?.programmes || []} onChange={(v) => setFilter("programme", v)} onSelectOpen={() => dispatchSide({ type: "SELECT_OPEN" })} onSelectClose={() => dispatchSide({ type: "SELECT_CLOSE" })} />
+          <SidebarSelect id="br-code" label="Benefit code" value={filters.benefit_code || ""} options={filtersMeta?.benefit_codes || []} onChange={(v) => setFilter("benefit_code", v)} onSelectOpen={() => dispatchSide({ type: "SELECT_OPEN" })} onSelectClose={() => dispatchSide({ type: "SELECT_CLOSE" })} />
+          <SidebarSelect id="br-env" label="Envelope" value={filters.envelope_id || ""} options={filtersMeta?.envelopes || []} onChange={(v) => setFilter("envelope_id", v)} onSelectOpen={() => dispatchSide({ type: "SELECT_OPEN" })} onSelectClose={() => dispatchSide({ type: "SELECT_CLOSE" })} />
           <div className="ov-filter-field">
             <label htmlFor="br-from">Date from</label>
-            <input
-              id="br-from"
-              type="date"
-              value={filters.date_from || ""}
-              onChange={(e) => setFilter("date_from", e.target.value)}
-            />
+            <input id="br-from" type="date" value={filters.date_from || ""} onChange={(e) => setFilter("date_from", e.target.value)} />
           </div>
           <div className="ov-filter-field">
             <label htmlFor="br-to">Date to</label>
-            <input
-              id="br-to"
-              type="date"
-              value={filters.date_to || ""}
-              onChange={(e) => setFilter("date_to", e.target.value)}
-            />
+            <input id="br-to" type="date" value={filters.date_to || ""} onChange={(e) => setFilter("date_to", e.target.value)} />
           </div>
-          <SidebarSelect
-            id="br-stg"
-            label="Payment stage"
-            value={filters.payment_stage || ""}
-            options={filtersMeta?.payment_stages || []}
-            formatOption={formatCodeLabel}
-            onChange={(v) => setFilter("payment_stage", v)}
-            onSelectOpen={() => dispatchSide({ type: "SELECT_OPEN" })}
-            onSelectClose={() => dispatchSide({ type: "SELECT_CLOSE" })}
-          />
-          <SidebarSelect
-            id="br-src"
-            label="Envelope source"
-            value={filters.envelope_source || "pbms"}
-            options={filtersMeta?.envelope_sources || []}
-            includeAll={false}
-            onChange={(v) => setFilter("envelope_source", v)}
-            onSelectOpen={() => dispatchSide({ type: "SELECT_OPEN" })}
-            onSelectClose={() => dispatchSide({ type: "SELECT_CLOSE" })}
-          />
+          <SidebarSelect id="br-stg" label="Payment stage" value={filters.payment_stage || ""} options={filtersMeta?.payment_stages || []} formatOption={formatCodeLabel} onChange={(v) => setFilter("payment_stage", v)} onSelectOpen={() => dispatchSide({ type: "SELECT_OPEN" })} onSelectClose={() => dispatchSide({ type: "SELECT_CLOSE" })} />
+          <SidebarSelect id="br-src" label="Envelope source" value={filters.envelope_source || "pbms"} options={filtersMeta?.envelope_sources || []} includeAll={false} onChange={(v) => setFilter("envelope_source", v)} onSelectOpen={() => dispatchSide({ type: "SELECT_OPEN" })} onSelectClose={() => dispatchSide({ type: "SELECT_CLOSE" })} />
         </>
       )}
       panelsContent={
         <>
-          {/* 1. Payment Stage (ring gauge + pills) */}
-          <ChartPanel title="Payment Stage" onExpand={(e) => openPanel("stage", e)}>
+          {/* 1. Payment Stage (ring gauge + current stage pills + cumulative shipped subtitle) */}
+          <ChartPanel
+            title="Payment Stage"
+            subtitle={`Cumulative shipped to bank: ${fmtCell(k.shipped_to_bank)}`}
+            onExpand={(e) => openPanel("stage", e)}
+          >
             {loading ? (
               <div className="empty-state" role="status">Loading…</div>
             ) : !stageItems.length ? (
@@ -597,7 +555,7 @@ export default function BridgeDashboard() {
                                   : CAT_PALETTE[idx % CAT_PALETTE.length],
                         }}
                       />
-                      <span>{formatCodeLabel(s.label)}</span>
+                      <span>Current: {formatCodeLabel(s.label)}</span>
                       <strong>{fmtCell(s)}</strong>
                     </span>
                   ))}
@@ -615,14 +573,13 @@ export default function BridgeDashboard() {
             headerAction={<ExpandBtn title="Disbursed per Day (UGX)" onClick={(e) => openPanel("daily", e)} />}
           />
 
-          {/* 3. Reconciliation Errors (thin progress bars / clean empty state) */}
+          {/* 3. Amount by programme & cycle (treemap) */}
           <EChartCard
-            title="Reconciliation Errors"
+            title="Amount by programme & cycle"
             loading={loading}
-            isEmpty={!errorItems.length}
-            emptyText="No reconciliation errors"
-            option={errBarsOption}
-            headerAction={<ExpandBtn title="Reconciliation Errors" onClick={(e) => openPanel("errors", e)} />}
+            isEmpty={!progCycleItems.length}
+            option={treemapOption}
+            headerAction={<ExpandBtn title="Amount by programme & cycle" onClick={(e) => openPanel("treemap", e)} />}
           />
 
           {/* Tall Right Panel (29%): Payment Funnel */}
@@ -643,7 +600,16 @@ export default function BridgeDashboard() {
             )}
           </ChartPanel>
 
-          {/* 4. Bank Ledger (stacked columns) */}
+          {/* 4. Time to pay (histogram) */}
+          <ChartPanel
+            title="Time to pay"
+            subtitle={`Avg ${formatDurationSeconds(ttpAvgSec)}`}
+            onExpand={(e) => openPanel("ttp", e)}
+          >
+            <EChartCard title="" loading={loading} isEmpty={!ttpItems.length} option={ttpHistOption} />
+          </ChartPanel>
+
+          {/* 5. Bank Ledger (stacked columns) */}
           <EChartCard
             title="Bank Ledger (Debits vs Credits)"
             loading={loading}
@@ -652,68 +618,14 @@ export default function BridgeDashboard() {
             headerAction={<ExpandBtn title="Bank Ledger (Debits vs Credits)" onClick={(e) => openPanel("ledger", e)} />}
           />
 
-          {/* 5. Funds Status per Envelope (small rings) */}
-          <ChartPanel
-            title="Funds Status per Envelope"
-            subtitle={`${envCount} envelope(s) in scope`}
-            onExpand={(e) => openPanel("funds", e)}
-          >
-            {loading ? (
-              <div className="empty-state" role="status">Loading…</div>
-            ) : !envItems.length ? (
-              <div className="empty-state">No envelopes match filters.</div>
-            ) : (
-              <div className="ov-mini-rings-grid">
-                {fundsRings.map((r) => (
-                  <div className="ov-hh-gauge-item" key={r.label}>
-                    <div className="ov-hh-ring-wrap">
-                      <MiniRing pct={r.pct} color={r.color} size={48} />
-                      <span className="ov-hh-ring-pct">{r.count}</span>
-                    </div>
-                    <span className="ov-hh-gauge-label">{r.label}</span>
-                  </div>
-                ))}
-              </div>
-            )}
-          </ChartPanel>
-
-          {/* 6. Envelopes Overview (compact table + mini progress bars) */}
-          <ChartPanel
-            title="Envelopes Overview"
-            onExpand={(e) => openPanel("envelopes", e)}
-          >
-            {loading ? (
-              <div className="empty-state" role="status">Loading…</div>
-            ) : !envItems.length ? (
-              <div className="empty-state">No envelopes match filters.</div>
-            ) : (
-              <div className="ov-cycles-list">
-                {envItems.slice(0, 5).map((e, idx) => {
-                  const dec = e.declared?.value ?? 0;
-                  const rec = e.reconciled?.value ?? 0;
-                  const pct = dec > 0 ? Math.min(100, Math.round((rec / dec) * 100)) : 0;
-                  return (
-                    <div className="ov-cycle-row" key={`${e.envelope_date}-${idx}`}>
-                      <div className="ov-cycle-top">
-                        <span className="ov-cycle-name">{e.envelope_date} · {e.programme}</span>
-                        <span className="ov-cycle-amt">{Number(e.declared_amount || 0).toLocaleString()} UGX</span>
-                      </div>
-                      <div className="ov-cycle-bar-track">
-                        <div
-                          className="ov-cycle-bar-fill"
-                          style={{ width: `${pct}%`, backgroundColor: SEMANTIC_COLORS.reconciled }}
-                        />
-                      </div>
-                      <div className="ov-cycle-meta">
-                        <span>{rec}/{dec} reconciled</span>
-                        <span className="ov-cycle-chip">{formatCodeLabel(e.funds_blocked)}</span>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-          </ChartPanel>
+          {/* 6. Payments by region & settlement (thin progress bars) */}
+          <EChartCard
+            title="Payments by region & settlement"
+            loading={loading}
+            isEmpty={!topRegionItems.length}
+            option={regionBarsOption}
+            headerAction={<ExpandBtn title="Payments by region & settlement" onClick={(e) => openPanel("byRegion", e)} />}
+          />
         </>
       }
     />

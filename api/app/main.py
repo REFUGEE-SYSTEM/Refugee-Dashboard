@@ -760,8 +760,6 @@ def pbms_trend(f: PbmsFilters = Depends(_pbms_filters), settings: Settings = Dep
     return cache.get_or_set(key, _load)
 
 
-# ---------------- Stage E: Refugee Beneficiaries Dashboard (/api/pbms/beneficiaries/*) ----------------
-
 def _ben_filters(
     programme: Optional[str] = Query(None),
     cycle_name: Optional[str] = Query(None),
@@ -867,7 +865,7 @@ def _load_beneficiary_dataset(settings: Settings) -> Dict[str, Any]:
                 JOIN disbursement_recons r ON r.disbursement_id = d.id
                 WHERE COALESCE(r.reversal_found, false) = false
                   AND COALESCE(e.benefit_type, 'CASH_DIGITAL') <> 'COMMODITY'
-                  AND e.id NOT LIKE 'smoke-env-%'
+                  AND LEFT(e.id, 10) <> 'smoke-env-'
                 """,
             )
 
@@ -1280,13 +1278,17 @@ def bridge_kpis(f: BridgeFilters = Depends(_bridge_filters), settings: Settings 
                     avg_sec = r["avg_sec_to_reconcile"]
                     break
         rev_rate = round(100.0 * failed_cnt / declared, 1) if declared > 0 else 0.0
+        pending_cnt = max(0, declared - reconciled - reversed_cnt)
+        success_rate = round(100.0 * min(declared, reconciled) / declared, 1) if declared > 0 else 0.0
 
         return {
             "declared_disbursements": suppress_count(declared, m),
+            "pending_payments": suppress_count(pending_cnt, m),
             "shipped_to_bank": suppress_count(shipped, m),
             "reconciled": suppress_count(reconciled, m),
             "total_disbursed_ugx": {"value": total_disbursed, "suppressed": False},
             "avg_sec_to_reconcile": float(avg_sec) if avg_sec is not None else None,
+            "success_rate": {"value": success_rate, "suppressed": False},
             "reversal_or_failure_rate": {"value": rev_rate, "suppressed": False},
             "small_count_threshold": m,
         }
@@ -1460,3 +1462,150 @@ def bridge_envelopes_overview(f: BridgeFilters = Depends(_bridge_filters), setti
         }
 
     return cache.get_or_set(key, _load)
+
+@app.get("/api/bridge/charts/programme-cycle")
+def bridge_programme_cycle(f: BridgeFilters = Depends(_bridge_filters), settings: Settings = Depends(get_settings)):
+    cache = _get_cache(settings)
+    key = f"bridge:prog_cyc:{f}"
+
+    def _load():
+        m = settings.min_cell_size
+        pbms_progs = _get_all_pbms_programmes(settings)
+        where, params = build_bridge_envelope_where(f, pbms_progs)
+        with _connect(settings.db_host, settings.bridge_port, settings.bridge_db, settings.ro_user, settings.ro_password) as conn:
+            rows = _fetchall(
+                conn,
+                f"""
+                SELECT
+                  e.benefit_program_mnemonic AS programme,
+                  COALESCE(NULLIF(e.cycle_code_mnemonic, ''), e.created_at::date::text) AS cycle_name,
+                  COALESCE(SUM(e.total_disbursement_quantity), 0)::float AS amount_ugx,
+                  COALESCE(SUM(e.number_of_disbursements), 0) AS declared_count
+                FROM disbursement_envelopes e
+                WHERE {where}
+                GROUP BY 1, 2
+                ORDER BY amount_ugx DESC, 1, 2
+                """,
+                params,
+            )
+        return {
+            "items": [
+                {
+                    "programme": r["programme"],
+                    "cycle_name": r["cycle_name"],
+                    "amount_ugx": float(r["amount_ugx"] or 0),
+                    "declared": suppress_count(r["declared_count"], m),
+                }
+                for r in rows
+            ]
+        }
+
+    return cache.get_or_set(key, _load)
+
+
+@app.get("/api/bridge/charts/time-to-pay")
+def bridge_time_to_pay(f: BridgeFilters = Depends(_bridge_filters), settings: Settings = Depends(get_settings)):
+    cache = _get_cache(settings)
+    key = f"bridge:ttp:{f}"
+    order = ["<1 min", "1-5 min", "5-30 min", ">30 min"]
+
+    def _load():
+        m = settings.min_cell_size
+        pbms_progs = _get_all_pbms_programmes(settings)
+        where, params = build_bridge_disb_where(f, pbms_progs)
+        with _connect(settings.db_host, settings.bridge_port, settings.bridge_db, settings.ro_user, settings.ro_password) as conn:
+            rows = _fetchall(
+                conn,
+                f"""
+                SELECT
+                  CASE
+                    WHEN EXTRACT(EPOCH FROM (r.created_at - e.created_at)) < 60 THEN '<1 min'
+                    WHEN EXTRACT(EPOCH FROM (r.created_at - e.created_at)) < 300 THEN '1-5 min'
+                    WHEN EXTRACT(EPOCH FROM (r.created_at - e.created_at)) < 1800 THEN '5-30 min'
+                    ELSE '>30 min'
+                  END AS bucket,
+                  COUNT(*) AS cnt
+                FROM disbursements d
+                JOIN disbursement_envelopes e ON e.id = d.disbursement_envelope_id
+                JOIN disbursement_recons r ON r.disbursement_id = d.id
+                WHERE {where}
+                GROUP BY 1
+                """,
+                params,
+            )
+            avg_row = _fetchone(
+                conn,
+                f"""
+                SELECT ROUND(AVG(EXTRACT(EPOCH FROM (r.created_at - e.created_at)))::numeric, 1)::float AS avg_sec
+                FROM disbursements d
+                JOIN disbursement_envelopes e ON e.id = d.disbursement_envelope_id
+                JOIN disbursement_recons r ON r.disbursement_id = d.id
+                WHERE {where}
+                """,
+                params,
+            )
+        by_b = {r["bucket"]: r["cnt"] for r in rows}
+        return {
+            "avg_sec": avg_row.get("avg_sec"),
+            "items": [{"bucket": b, **suppress_count(by_b.get(b, 0), m)} for b in order],
+        }
+
+    return cache.get_or_set(key, _load)
+
+
+@app.get("/api/bridge/charts/by-region")
+def bridge_by_region(f: BridgeFilters = Depends(_bridge_filters), settings: Settings = Depends(get_settings)):
+    cache = _get_cache(settings)
+    key = f"bridge:by_region:{f}"
+
+    def _load():
+        m = settings.min_cell_size
+        pbms_progs = _get_all_pbms_programmes(settings)
+        where, params = build_bridge_disb_where(f, pbms_progs)
+        with _connect(settings.db_host, settings.registry_port, settings.registry_db, settings.ro_user, settings.ro_password) as conn:
+            reg_rows = _fetchall(
+                conn,
+                "SELECT internal_record_id, current_region, current_settlement FROM g2p_register_refugees",
+            )
+        reg_map = {r["internal_record_id"]: r for r in reg_rows if r.get("internal_record_id")}
+        with _connect(settings.db_host, settings.bridge_port, settings.bridge_db, settings.ro_user, settings.ro_password) as conn:
+            disb_rows = _fetchall(
+                conn,
+                f"""
+                SELECT d.beneficiary_id AS rid, COUNT(*) AS cnt, COALESCE(SUM(d.disbursement_quantity), 0)::float AS amt
+                FROM disbursements d
+                JOIN disbursement_envelopes e ON e.id = d.disbursement_envelope_id
+                LEFT JOIN disbursement_batch_control bc ON bc.id = d.disbursement_batch_control_id
+                LEFT JOIN disbursement_resolution_financial_address fa ON fa.disbursement_id = d.id
+                LEFT JOIN disbursement_recons r ON r.disbursement_id = d.id
+                WHERE {where}
+                GROUP BY 1
+                """,
+                params,
+            )
+        agg: Dict[tuple, Dict[str, Any]] = {}
+        for row in disb_rows:
+            reg = reg_map.get(row.get("rid"), {})
+            region = (reg.get("current_region") or "").strip().upper() or "NOT_RECORDED"
+            settlement = (reg.get("current_settlement") or "").strip() or "NOT_RECORDED"
+            k_tup = (region, settlement)
+            cur_v = agg.setdefault(k_tup, {"region": region, "settlement": settlement, "cnt": 0, "amt": 0.0})
+            cur_v["cnt"] += int(row["cnt"] or 0)
+            cur_v["amt"] += float(row["amt"] or 0.0)
+
+        items = [
+            {
+                "region": v["region"],
+                "settlement": v["settlement"],
+                "amount_ugx": v["amt"],
+                **suppress_count(v["cnt"], m),
+            }
+            for v in sorted(agg.values(), key=lambda x: (-x["cnt"], -x["amt"], x["settlement"]))
+        ]
+        return {"items": items}
+
+    return cache.get_or_set(key, _load)
+
+
+# ---------------- Stage E: Refugee Beneficiaries Dashboard (/api/pbms/beneficiaries/*) ----------------
+

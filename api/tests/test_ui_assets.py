@@ -264,16 +264,16 @@ class TestUiHeaderLogo(unittest.TestCase):
             br_jsx = f.read()
         for removed in ("html2canvas", "Export CSV", "Screenshot", "handleBack"):
             self.assertNotIn(removed, br_jsx)
-        for marker in ('type: "gauge"', 'type: "line"', "showBackground: true", 'stack: "ledger"', 'type: "funnel"'):
+        for marker in ('type: "gauge"', 'type: "line"', 'type: "treemap"', "showBackground: true", 'stack: "ledger"', 'type: "funnel"'):
             self.assertIn(marker, br_jsx)
         for ptitle in (
             "Payment Stage",
             "Disbursed per Day (UGX)",
-            "Reconciliation Errors",
-            "Payment Funnel",
+            "Amount by programme & cycle",
+            "Time to pay",
             "Bank Ledger (Debits vs Credits)",
-            "Funds Status per Envelope",
-            "Envelopes Overview",
+            "Payments by region & settlement",
+            "Payment Funnel",
         ):
             self.assertIn(ptitle, br_jsx)
 

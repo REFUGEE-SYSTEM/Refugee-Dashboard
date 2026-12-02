@@ -421,13 +421,13 @@
   flex: 1;
   min-height: 0;
   padding: 10px 14px 8px;
-  display: grid;
-  grid-template-rows: clamp(82px, 10vh, 92px) minmax(0, 1fr) auto;
+  display: flex;
+  flex-direction: column;
   gap: 10px;
 }
 
 .ov-error {
-  grid-column: 1 / -1;
+  flex-shrink: 0;
   background: #fef2f2;
   color: #991b1b;
   border: 1px solid #fecaca;
@@ -441,7 +441,8 @@
   display: grid;
   grid-template-columns: repeat(6, minmax(0, 1fr));
   gap: 10px;
-  height: 100%;
+  height: clamp(82px, 10vh, 92px);
+  flex-shrink: 0;
 }
 
 .ov-kpi {
@@ -516,6 +517,7 @@
 
 /* ---------------- Rows 2 & 3: 3-col Charts + 29% Map Grid ---------------- */
 .ov-rows-grid {
+  flex: 1;
   min-height: 0;
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr) 29%;
@@ -1337,6 +1339,7 @@
 
   .ov-kpi-grid {
     grid-template-columns: repeat(3, minmax(0, 1fr));
+    height: auto;
   }
 
   .ov-rows-grid {

@@ -2,8 +2,8 @@
 
 Three standalone, read-only aggregate dashboards sharing a unified design system (`DashboardShell`):
 - **Refugee Registered Dashboard** (`http://127.0.0.1:8481/`, served by `dashboard-registry-ui`; `/overview` redirects 302 to `/`) — single-screen, registry-only analytics with a hover-rail filter sidebar (64 px collapsed, 280 px open/pinned), 6 KPI cards with mini ring gauges, 6 varied chart panels (ring gauge, gradient area, rounded progress bars, 3 household gauges + buckets, origin radar, stacked gender/age), expandable detail modals, and a 29% Uganda Districts Map with mild district tints and confirmed settlement-to-district mappings in `api/app/location_mapping.py`.
-- **Refugee Programme Dashboard** (`http://127.0.0.1:8482/`, served by `dashboard-pbms-ui`) — programme, entitlement, and disbursement cycle analytics (cash-only UGX totals separated from any commodity cycles).
-- **Refugee Payments Dashboard** (`http://127.0.0.1:8483/`, served by `dashboard-bridge-ui`) — G2P Bridge disbursements, payment funnel, reconciliation errors, and Example Bank ledger analytics with `Envelope source` filter (`PBMS programme cycles` default, `Test envelopes`, `All`).
+- **Refugee Beneficiaries Dashboard** (`http://127.0.0.1:8482/`, served by `dashboard-pbms-ui`) — who is enrolled, approved, paid or rejected, by programme, with a Uganda Districts Map (`Rhino Camp` mapped to `Madi Okollo`), 6 distinct charts, and a searchable masked `Beneficiaries` list (`RF-••••XXXX`, toggleable via `BENEFICIARY_LIST_ENABLED`, default `true`). All existing `/api/pbms/*` endpoints remain available.
+- **Refugee Payments Dashboard** (`http://127.0.0.1:8483/`, served by `dashboard-bridge-ui`) — G2P Bridge disbursements (`Success rate` ring, `Pending payments`, `Amount by programme & cycle` treemap, `Time to pay` histogram, `Payments by region & settlement`, `Bank Ledger (Debits vs Credits)`, and `Payment Funnel`) with `Envelope source` filter (`PBMS programme cycles` default, `Test envelopes`, `All`).
 - **Aggregate API (FastAPI)** (`http://127.0.0.1:8480`)
 
 ## Quick Start
