@@ -8,7 +8,7 @@
   html:has(.ov-shell),
   body:has(.ov-shell) {
     height: 100%;
-    overflow: hidden;
+    overflow: clip;
   }
 }
 
@@ -1106,7 +1106,7 @@
   html:has(.ov-shell),
   body:has(.ov-shell) {
     height: 100%;
-    overflow: hidden;
+    overflow: clip;
   }
 }
 
