@@ -132,19 +132,28 @@ class TestUiHeaderLogo(unittest.TestCase):
 
         with open(os.path.join(ROOT, "ui", "src", "components", "OverviewDashboard.jsx"), encoding="utf-8") as f:
             ov_jsx = f.read()
-        self.assertIn("Refugee Registered Dashboard", ov_jsx)
-        self.assertIn("Refugee Uganda", ov_jsx)
+        with open(os.path.join(ROOT, "ui", "src", "config", "dashboards.js"), encoding="utf-8") as f:
+            dash_js = f.read()
+        with open(os.path.join(ROOT, "ui", "src", "components", "shared", "DashboardSidebar.jsx"), encoding="utf-8") as f:
+            side_jsx = f.read()
+        with open(os.path.join(ROOT, "ui", "src", "components", "shared", "ExpandedWindow.jsx"), encoding="utf-8") as f:
+            exp_jsx = f.read()
+        with open(os.path.join(ROOT, "ui", "src", "components", "shared", "ChartPanel.jsx"), encoding="utf-8") as f:
+            panel_jsx = f.read()
+
+        self.assertIn("Refugee Registered Dashboard", dash_js)
+        self.assertIn("Refugee Uganda", dash_js)
         self.assertIn("With disability (WG)", ov_jsx)
         self.assertIn("Registry insights", ov_jsx)
         self.assertIn("Gender & age", ov_jsx)
-        self.assertIn("ov-pin-btn", ov_jsx)
-        self.assertIn("Escape", ov_jsx)
+        self.assertIn("ov-pin-btn", side_jsx)
+        self.assertIn("Escape", exp_jsx)
         for fid in ("ov-legal", "ov-origin", "ov-gender", "ov-uasc", "ov-hh", "ov-rec"):
-            self.assertIn(fid, ov_jsx)
+            self.assertIn(fid, dash_js)
         # 6 distinct chart styles
         for marker in ('type: "gauge"', 'type: "line"', "showBackground: true", 'type: "radar"', 'stack: "gender"'):
             self.assertIn(marker, ov_jsx)
-        # Expand buttons on all 7 panels
+        # Expand buttons on all 7 panels (via ExpandBtn or ChartPanel onExpand)
         for title in (
             "Legal Status",
             "Age Distribution",
@@ -154,7 +163,11 @@ class TestUiHeaderLogo(unittest.TestCase):
             "Country of Origin",
             "Gender & age",
         ):
-            self.assertIn(f'ExpandBtn title="{title}"', ov_jsx)
+            self.assertTrue(
+                f'ExpandBtn title="{title}"' in ov_jsx or f'title="{title}"' in ov_jsx,
+                f"Missing expand control for {title}",
+            )
+        self.assertIn("ExpandBtn", panel_jsx)
         for removed in ("html2canvas", "handleBack", "handleExportCsv", "handleScreenshot", "Export CSV", "Screenshot", "Persons with Disability (WG)", "ov-filter-bar", ">Dashboard<", "Refugee Management System", "RMS Uganda", "Alerts", "Current Settlement", "Groups under 5 flagged (<5)"):
             self.assertNotIn(removed, ov_jsx)
 
@@ -202,7 +215,9 @@ class TestUiHeaderLogo(unittest.TestCase):
         for forbidden in ("/api/pbms", "People Entitled", "Programmes & Payments", "not affected by registry person filters"):
             self.assertNotIn(forbidden, ov_jsx)
 
-        self.assertIn("Refugee Registered Dashboard", ov_jsx)
+        with open(os.path.join(ROOT, "ui", "src", "config", "dashboards.js"), encoding="utf-8") as f:
+            dash_js = f.read()
+        self.assertIn("Refugee Registered Dashboard", dash_js)
         for old_item in (">Home<", ">Registry<", "New registration", "PBMS dashboard", "Staff Portal", "Reports", "Coming soon", ">Individuals<", ">Programmes<", ">Payments<"):
             self.assertNotIn(old_item, ov_jsx)
 

@@ -558,6 +558,30 @@
   flex-wrap: wrap;
 }
 
+.ov-card-title-wrap {
+  min-width: 0;
+  flex: 1;
+}
+
+.ov-card-subtitle {
+  font-size: 11px;
+  color: var(--text-muted);
+  margin-top: 2px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ov-kpi-note {
+  font-size: 11px;
+  color: var(--text-muted);
+  padding: 2px 6px;
+  background: var(--blue-50);
+  border: 1px solid var(--blue-100);
+  border-radius: 6px;
+  flex-shrink: 0;
+}
+
 .ov-card-head {
   display: flex;
   align-items: flex-start;
@@ -654,7 +678,31 @@
 }
 
 /* ---------------- Household 3 Mini Gauges + Columns ---------------- */
-.ov-hh-panel .ov-card-head {
+.ov-hh-panel .ov-card-title-wrap {
+  min-width: 0;
+  flex: 1;
+}
+
+.ov-card-subtitle {
+  font-size: 11px;
+  color: var(--text-muted);
+  margin-top: 2px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ov-kpi-note {
+  font-size: 11px;
+  color: var(--text-muted);
+  padding: 2px 6px;
+  background: var(--blue-50);
+  border: 1px solid var(--blue-100);
+  border-radius: 6px;
+  flex-shrink: 0;
+}
+
+.ov-card-head {
   margin-bottom: 4px;
 }
 
