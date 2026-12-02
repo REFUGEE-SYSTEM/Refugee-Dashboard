@@ -655,13 +655,14 @@
 
 /* ---------------- Household 3 Mini Gauges + Columns ---------------- */
 .ov-hh-panel .ov-card-head {
-  flex-wrap: wrap;
-  row-gap: 4px;
+  margin-bottom: 4px;
 }
 
 .ov-hh-chips {
   display: flex;
   gap: 4px;
+  margin-bottom: 4px;
+  flex-shrink: 0;
 }
 
 .ov-hh-chip {

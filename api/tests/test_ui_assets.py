@@ -126,14 +126,14 @@ class TestUiHeaderLogo(unittest.TestCase):
     def test_dashboard_v5_charts_expand_sidebar_and_clean_header(self):
         with open(os.path.join(ROOT, "ui", "index.html"), encoding="utf-8") as f:
             idx_html = f.read()
-        self.assertIn("<title>Registered Dashboard</title>", idx_html)
+        self.assertIn("<title>Refugee Registered Dashboard</title>", idx_html)
 
         self.assertFalse(os.path.exists(os.path.join(ROOT, "ui", "src", "config", "nav.js")))
 
         with open(os.path.join(ROOT, "ui", "src", "components", "OverviewDashboard.jsx"), encoding="utf-8") as f:
             ov_jsx = f.read()
-        self.assertIn("Registered Dashboard", ov_jsx)
-        self.assertIn("Registry Uganda", ov_jsx)
+        self.assertIn("Refugee Registered Dashboard", ov_jsx)
+        self.assertIn("Refugee Uganda", ov_jsx)
         self.assertIn("With disability (WG)", ov_jsx)
         self.assertIn("Registry insights", ov_jsx)
         self.assertIn("Gender & age", ov_jsx)
@@ -202,7 +202,7 @@ class TestUiHeaderLogo(unittest.TestCase):
         for forbidden in ("/api/pbms", "People Entitled", "Programmes & Payments", "not affected by registry person filters"):
             self.assertNotIn(forbidden, ov_jsx)
 
-        self.assertIn("Registered Dashboard", ov_jsx)
+        self.assertIn("Refugee Registered Dashboard", ov_jsx)
         for old_item in (">Home<", ">Registry<", "New registration", "PBMS dashboard", "Staff Portal", "Reports", "Coming soon", ">Individuals<", ">Programmes<", ">Payments<"):
             self.assertNotIn(old_item, ov_jsx)
 

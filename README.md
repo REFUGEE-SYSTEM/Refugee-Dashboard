@@ -1,7 +1,7 @@
 # Refugee-Dashboard
 
 Two standalone, read-only aggregate dashboards:
-- **Registered Dashboard** (`http://127.0.0.1:8481/`, served by `dashboard-registry-ui`; `/overview` redirects 302 to `/`) — single-screen, registry-only analytics with a hover-rail filter sidebar (64 px collapsed, 280 px open/pinned), 6 KPI cards with mini ring gauges, 6 varied chart panels (ring gauge, gradient area, rounded progress bars, 3 household gauges + buckets, origin radar, stacked gender/age), expandable detail modals, and a 29% Uganda Districts Map with mild district tints and confirmed settlement-to-district mappings in `api/app/location_mapping.py`.
+- **Refugee Registered Dashboard** (`http://127.0.0.1:8481/`, served by `dashboard-registry-ui`; `/overview` redirects 302 to `/`) — single-screen, registry-only analytics with a hover-rail filter sidebar (64 px collapsed, 280 px open/pinned), 6 KPI cards with mini ring gauges, 6 varied chart panels (ring gauge, gradient area, rounded progress bars, 3 household gauges + buckets, origin radar, stacked gender/age), expandable detail modals, and a 29% Uganda Districts Map with mild district tints and confirmed settlement-to-district mappings in `api/app/location_mapping.py`.
 - **PBMS Programme Dashboard** (`http://127.0.0.1:8482/`) — programme, cycle, entitlement, and disbursement analytics.
 - **Aggregate API (FastAPI)** (`http://127.0.0.1:8480`)
 
@@ -17,4 +17,4 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), [docs/KNOWN_LIMITATIONS.md](do
 - `SMALL_COUNT_THRESHOLD` (default `0`): returns exact aggregate counts (including `0`–`4`) across KPIs, charts, expanded tables, and the Uganda map.
 - Set `SMALL_COUNT_THRESHOLD=5` (or any positive integer) on `dashboard-api` to mask non-zero counts `< N` server-side (`suppressed: true`, rendered as `<N` with a footer note). **Keep `SMALL_COUNT_THRESHOLD` above `0` before loading any real data.**
 
-- Header branding uses `/uganda-flag.png` (`126x64` @2x retina, displayed at `63x32` px, transparent RGBA PNG) in the sidebar and PBMS header, and `/uganda-flag-ribbon.png` (`654x192`, `9.8 KB`) + `/uganda-districts.geojson` (Uganda 137 districts, `142.9 KB`) on the Registered Dashboard; see [docs/ASSETS.md](docs/ASSETS.md). The sidebar bottom Uganda silhouette is an inline SVG path derived from `uganda-districts.geojson` (`ui/src/config/ugandaSilhouette.js`, no extra image asset).
+- Header branding uses `/uganda-flag.png` (`126x64` @2x retina, displayed at `63x32` px, transparent RGBA PNG) in the sidebar and PBMS header, and `/uganda-flag-ribbon.png` (`654x192`, `9.8 KB`) + `/uganda-districts.geojson` (Uganda 137 districts, `142.9 KB`) on the Refugee Registered Dashboard; see [docs/ASSETS.md](docs/ASSETS.md). The sidebar bottom Uganda silhouette is an inline SVG path derived from `uganda-districts.geojson` (`ui/src/config/ugandaSilhouette.js`, no extra image asset).

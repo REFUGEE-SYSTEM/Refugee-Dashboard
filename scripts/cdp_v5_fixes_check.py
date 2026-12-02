@@ -185,13 +185,14 @@ COLLISION_JS = r"""
       const rects = [];
       for (const item of list) {
         if (!item || item.invisible || item.ignore) continue;
-        if (item.type === 'tspan') continue;
+        // Skip parent Text wrapper when it delegates rendering to child TSpan items
+        if (item.type === 'text' && Array.isArray(item._children) && item._children.length > 0) continue;
         const txt = item.style && item.style.text;
         if (!txt || !String(txt).trim()) continue;
         if (typeof item.getBoundingRect !== 'function') continue;
         const br = item.getBoundingRect();
         if (!br || br.width <= 0 || br.height <= 0) continue;
-        const m = item.transform || [1, 0, 0, 1, 0, 0];
+        const m = (typeof item.getComputedTransform === 'function' ? item.getComputedTransform() : null) || item.transform || [1, 0, 0, 1, 0, 0];
         const pts = [
           [br.x, br.y],
           [br.x + br.width, br.y],

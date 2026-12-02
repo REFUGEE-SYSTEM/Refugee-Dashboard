@@ -196,7 +196,7 @@ export default function OverviewDashboard() {
   }, [sidebarExpanded]);
 
   useEffect(() => {
-    document.title = "Registered Dashboard";
+    document.title = "Refugee Registered Dashboard";
     fetchJson("/api/registry/filters")
       .then(setFiltersMeta)
       .catch((e) => setError(e.message));
@@ -454,13 +454,15 @@ export default function OverviewDashboard() {
             {
               value: topLegalPct,
               name: topLegal
-                ? formatCodeLabel(topLegal.label).replace("Recognised refugee", "Recognised\nrefugee")
+                ? (topLegal.label === "RECOGNISED_REFUGEE"
+                    ? "Recognised"
+                    : formatCodeLabel(topLegal.label).split(/[\s-]+/)[0])
                 : "",
-              title: { offsetCenter: ["0%", "26%"], fontSize: 10, lineHeight: 12, color: AXIS_TEXT },
+              title: { offsetCenter: ["0%", "28%"], fontSize: 10, lineHeight: 12, color: AXIS_TEXT },
               detail: {
                 valueAnimation: true,
-                offsetCenter: ["0%", "-10%"],
-                fontSize: 21,
+                offsetCenter: ["0%", "-14%"],
+                fontSize: 18,
                 fontWeight: 800,
                 color: "#173456",
                 formatter: "{value}%",
@@ -916,7 +918,7 @@ export default function OverviewDashboard() {
           <div className="ov-side-brand">
             <img src="/uganda-flag.png" alt="Uganda flag mark" width="38" height="19" className="ov-side-flag" />
             <div className="ov-side-brand-text">
-              <div className="ov-side-title">Registry Uganda</div>
+              <div className="ov-side-title">Refugee Uganda</div>
               <div className="ov-side-sub">Staff Analytics</div>
             </div>
           </div>
@@ -1009,7 +1011,7 @@ export default function OverviewDashboard() {
           />
           <div className="ov-header-row">
             <div className="ov-header-left">
-              <h1 className="ov-header-title">Registered Dashboard</h1>
+              <h1 className="ov-header-title">Refugee Registered Dashboard</h1>
               <p className="ov-header-sub">
                 Uganda Refugee Registry &amp; Protection Analytics
               </p>
@@ -1108,14 +1110,12 @@ export default function OverviewDashboard() {
             {/* 5. Household Composition (3 small ring gauges + bucket columns) */}
             <section className="ov-card ov-hh-panel" aria-label="Household Composition">
               <div className="ov-card-head">
-                <div className="ov-hh-title-row">
-                  <h3>Household Composition</h3>
-                  <div className="ov-hh-chips">
-                    <span className="ov-hh-chip">Avg {comp.avg_hh_size ? Number(comp.avg_hh_size).toFixed(1) : "—"}</span>
-                    <span className="ov-hh-chip">People {fmtCell(comp.total_hh_people)}</span>
-                  </div>
-                </div>
+                <h3>Household Composition</h3>
                 <ExpandBtn title="Household Composition" onClick={(e) => openPanel("household", e)} />
+              </div>
+              <div className="ov-hh-chips">
+                <span className="ov-hh-chip">Avg {comp.avg_hh_size ? Number(comp.avg_hh_size).toFixed(1) : "—"}</span>
+                <span className="ov-hh-chip">People {fmtCell(comp.total_hh_people)}</span>
               </div>
               <div className="ov-hh-body">
                 <div className="ov-hh-gauges">
