@@ -22,7 +22,7 @@ services:
       BRIDGE_DB_PORT: ${BRIDGE_DB_PORT:-5736}
       BRIDGE_DB_NAME: ${BRIDGE_DB_NAME:-g2pbridgedb}
       CACHE_TTL_SECONDS: ${CACHE_TTL_SECONDS:-45}
-      MIN_CELL_SIZE: ${MIN_CELL_SIZE:-0}
+      SMALL_COUNT_THRESHOLD: ${SMALL_COUNT_THRESHOLD:-${MIN_CELL_SIZE:-0}}
     healthcheck:
       test: ["CMD-SHELL", "python3 -c 'import urllib.request; urllib.request.urlopen(\"http://127.0.0.1:8480/ping\")'"]
       interval: 15s

@@ -29,6 +29,7 @@ export function createInitialSidebarState(pinned = false, isMobile = false) {
     focusWithin: false,
     selectOpen: false,
     isMobile: Boolean(isMobile),
+    suppressHoverUntilLeave: false,
   };
 }
 
@@ -49,14 +50,31 @@ export function getSidebarMode(state) {
 
 export function sidebarReducer(state, action) {
   switch (action.type) {
-    case "TOGGLE_PIN":
-      return { ...state, pinned: !state.pinned };
+    case "TOGGLE_PIN": {
+      if (state.pinned) {
+        // Unpinning: keyboard keeps focus-open if focus is inside; mouse click collapses immediately
+        // and ignores hover-intent until pointer leaves and re-enters.
+        if (action.byKeyboard) {
+          return { ...state, pinned: false, hoverOpen: false };
+        }
+        return {
+          ...state,
+          pinned: false,
+          hoverOpen: false,
+          focusWithin: false,
+          suppressHoverUntilLeave: true,
+        };
+      }
+      return { ...state, pinned: true, suppressHoverUntilLeave: false };
+    }
     case "HOVER_ENTER":
-      return state.isMobile ? state : { ...state, hoverOpen: true };
+      if (state.isMobile || state.suppressHoverUntilLeave) return state;
+      return { ...state, hoverOpen: true };
     case "HOVER_LEAVE":
-      return { ...state, hoverOpen: false };
+      return { ...state, hoverOpen: false, suppressHoverUntilLeave: false };
     case "FOCUS_IN":
-      return state.isMobile ? state : { ...state, focusWithin: true };
+      if (state.isMobile || action.isKeyboard === false) return state;
+      return { ...state, focusWithin: true };
     case "FOCUS_OUT":
       return { ...state, focusWithin: false };
     case "SELECT_OPEN":

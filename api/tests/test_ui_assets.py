@@ -135,7 +135,8 @@ class TestUiHeaderLogo(unittest.TestCase):
         self.assertIn("Registered Dashboard", ov_jsx)
         self.assertIn("Registry Uganda", ov_jsx)
         self.assertIn("With disability (WG)", ov_jsx)
-        self.assertIn("Registry insights, % of registered", ov_jsx)
+        self.assertIn("Registry insights", ov_jsx)
+        self.assertIn("Gender & age", ov_jsx)
         self.assertIn("ov-pin-btn", ov_jsx)
         self.assertIn("Escape", ov_jsx)
         for fid in ("ov-legal", "ov-origin", "ov-gender", "ov-uasc", "ov-hh", "ov-rec"):
@@ -147,28 +148,42 @@ class TestUiHeaderLogo(unittest.TestCase):
         for title in (
             "Legal Status",
             "Age Distribution",
-            "Registry insights, % of registered",
+            "Registry insights",
             "Refugees by District",
             "Household Composition",
             "Country of Origin",
-            "Gender & Age Profile",
+            "Gender & age",
         ):
             self.assertIn(f'ExpandBtn title="{title}"', ov_jsx)
-        for removed in ("html2canvas", "handleBack", "handleExportCsv", "handleScreenshot", "Export CSV", "Screenshot", "Persons with Disability (WG)", "ov-filter-bar", ">Dashboard<", "Refugee Management System", "RMS Uganda", "Alerts", "Current Settlement"):
+        for removed in ("html2canvas", "handleBack", "handleExportCsv", "handleScreenshot", "Export CSV", "Screenshot", "Persons with Disability (WG)", "ov-filter-bar", ">Dashboard<", "Refugee Management System", "RMS Uganda", "Alerts", "Current Settlement", "Groups under 5 flagged (<5)"):
             self.assertNotIn(removed, ov_jsx)
+
+        with open(os.path.join(ROOT, "ui", "src", "utils", "tooltipConfig.js"), encoding="utf-8") as f:
+            tt_js = f.read()
+        self.assertIn("appendToBody: true", tt_js)
+        self.assertIn("confine: false", tt_js)
 
         with open(os.path.join(ROOT, "ui", "src", "components", "UgandaMapCard.jsx"), encoding="utf-8") as f:
             map_jsx = f.read()
         self.assertIn("Refugees by District", map_jsx)
         self.assertIn("Uganda Map", map_jsx)
         self.assertIn("not mapped to a district", map_jsx)
+        self.assertIn("LEGEND_COUNTS_PANEL = true", map_jsx)
+        self.assertIn("LEGEND_COUNTS_EXPANDED = false", map_jsx)
         self.assertNotIn("Current Settlement", map_jsx)
+        self.assertNotIn('"<5"', map_jsx)
 
         with open(os.path.join(ROOT, "ui", "src", "styles", "overview.css"), encoding="utf-8") as f:
             ov_css = f.read()
         self.assertIn("29%", ov_css)
-        self.assertIn("width: 64px", ov_css)
+        self.assertIn("64px", ov_css)
         self.assertIn("width: 280px", ov_css)
+        self.assertIn("clamp(640px, 56vw, 1040px)", ov_css)
+        self.assertIn("max-height: 75vh", ov_css)
+        self.assertIn("max-height: 80vh", ov_css)
+        self.assertIn("--z-sidebar:", ov_css)
+        self.assertIn("--z-overlay:", ov_css)
+        self.assertIn("--z-tooltip:", ov_css)
 
     def test_single_page_overview_root_redirect_and_no_pbms_or_old_registry(self):
         with open(os.path.join(ROOT, "ui", "src", "App.jsx"), encoding="utf-8") as f:

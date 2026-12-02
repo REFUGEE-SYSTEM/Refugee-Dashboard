@@ -114,6 +114,8 @@ for ep in endpoints:
         assert r.status == 200, f"{ep} -> {r.status}"
         data = json.loads(r.read().decode())
         check_no_pii(data, ep)
+        if ep == "/api/registry/kpis":
+            assert "small_count_threshold" in data, "missing small_count_threshold in /api/registry/kpis"
     print(f"[PASS] API {ep} -> HTTP 200 (PII-free JSON)")
 PY
 

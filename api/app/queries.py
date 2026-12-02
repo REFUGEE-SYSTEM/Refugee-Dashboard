@@ -30,14 +30,19 @@ FORBIDDEN_PII_KEYS = frozenset(
 )
 
 
-def suppress_count(value: Optional[int], min_cell_size: int) -> Dict[str, Any]:
-    """Optionally suppress small non-zero aggregate counts (< min_cell_size)."""
+def suppress_count(value: Optional[int], small_count_threshold: int) -> Dict[str, Any]:
+    """Optionally suppress small non-zero aggregate counts (< small_count_threshold)."""
     if value is None:
         return {"value": 0, "suppressed": False, "small_group": False}
     v = int(value)
-    if min_cell_size > 0 and 0 < v < min_cell_size:
-        return {"value": None, "suppressed": True, "threshold": min_cell_size, "small_group": True}
-    return {"value": v, "suppressed": False, "small_group": 0 < v < 5}
+    if small_count_threshold > 0 and 0 < v < small_count_threshold:
+        return {
+            "value": None,
+            "suppressed": True,
+            "threshold": small_count_threshold,
+            "small_group": True,
+        }
+    return {"value": v, "suppressed": False, "small_group": False}
 
 
 @dataclass(frozen=True)

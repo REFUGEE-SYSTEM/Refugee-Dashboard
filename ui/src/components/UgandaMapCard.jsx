@@ -1,8 +1,12 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import * as echarts from "echarts";
 import { formatCodeLabel } from "../config/labels.js";
+import { withBodyTooltip } from "../utils/tooltipConfig.js";
 
 let registeredUganda = false;
+
+export const LEGEND_COUNTS_PANEL = true;
+export const LEGEND_COUNTS_EXPANDED = false;
 
 export const HIGHLIGHTED_DISTRICTS = [
   { name: "Isingiro", displayName: "Isingiro", color: "#C26504" },
@@ -25,8 +29,37 @@ export function formatDistrictCount(cell) {
   if (!cell) return "0";
   if (cell.suppressed) return `<${cell.threshold}`;
   const v = cell.value ?? 0;
-  if (v > 0 && v < 5) return "<5";
   return typeof v === "number" ? v.toLocaleString() : String(v);
+}
+
+export function UgandaMapLegend({ byDistrictLower, showCounts = LEGEND_COUNTS_PANEL, className = "" }) {
+  return (
+    <ul className={`ov-map-legend ${className}`.trim()} aria-label="Map district legend">
+      {HIGHLIGHTED_DISTRICTS.map((hd) => {
+        const it = byDistrictLower[hd.name.toLowerCase()];
+        const txt = it ? formatDistrictCount(it) : "0";
+        return (
+          <li key={hd.name} className="ov-map-leg-item">
+            <span className="ov-map-swatch" style={{ backgroundColor: hd.color }} />
+            <span className="ov-map-leg-name">{hd.displayName}</span>
+            {showCounts && <strong className="ov-map-leg-cnt">{txt}</strong>}
+          </li>
+        );
+      })}
+      <li className="ov-map-leg-item ov-map-leg-wide">
+        <span className="ov-map-swatch-scale" aria-hidden="true">
+          {MAP_OTHER_STEPS.map((c) => (
+            <span key={c} style={{ backgroundColor: c }} />
+          ))}
+        </span>
+        <span className="ov-map-leg-name">Other districts with records</span>
+      </li>
+      <li className="ov-map-leg-item ov-map-leg-wide">
+        <span className="ov-map-swatch ov-map-swatch--border" style={{ backgroundColor: MAP_NO_RECORDS_COLOR }} />
+        <span className="ov-map-leg-name">No records</span>
+      </li>
+    </ul>
+  );
 }
 
 function getOtherStepColor(count) {
@@ -42,6 +75,9 @@ export default function UgandaMapCard({
   loading,
   headerAction = null,
   className = "",
+  hideHeader = false,
+  hideLegend = false,
+  showLegendCounts = LEGEND_COUNTS_PANEL,
 }) {
   const boxRef = useRef(null);
   const [geoReady, setGeoReady] = useState(registeredUganda);
@@ -80,7 +116,7 @@ export default function UgandaMapCard({
 
   const unmappedTooltip = unmapped
     .map((u) => {
-      const cnt = u.suppressed ? `<${u.threshold}` : (u.value > 0 && u.value < 5 ? "<5" : u.value);
+      const cnt = formatDistrictCount(u);
       return `${formatCodeLabel(u.label)}: ${cnt}`;
     })
     .join(", ");
@@ -150,7 +186,7 @@ export default function UgandaMapCard({
     chart.setOption({
       animation: !reduceMotion,
       animationDuration: reduceMotion ? 0 : 300,
-      tooltip: {
+      tooltip: withBodyTooltip({
         trigger: "item",
         formatter: (params) => {
           const label = displayDistrictName(params.name);
@@ -160,7 +196,7 @@ export default function UgandaMapCard({
           }
           return `${label}: ${d.rawText ?? d.value}`;
         },
-      },
+      }),
       series: [
         {
           name: "Refugees by District",
@@ -195,64 +231,77 @@ export default function UgandaMapCard({
     });
 
     let rafId = null;
-    let endTimer = null;
-    const scheduleResize = () => {
+    const doResize = () => {
       if (rafId) cancelAnimationFrame(rafId);
-      rafId = requestAnimationFrame(() => chart.resize());
-      if (endTimer) clearTimeout(endTimer);
-      endTimer = setTimeout(() => chart.resize(), 220);
+      rafId = requestAnimationFrame(() => {
+        if (!chart.isDisposed()) {
+          chart.resize({ animation: { duration: 0 } });
+        }
+      });
+    };
+    const onResizeObserver = () => {
+      if (typeof window !== "undefined" && window.__ovSidebarAnimating) return;
+      doResize();
+    };
+    const onSidebarSettled = () => {
+      doResize();
     };
 
     let ro = null;
     if (typeof ResizeObserver !== "undefined") {
-      ro = new ResizeObserver(scheduleResize);
+      ro = new ResizeObserver(onResizeObserver);
       ro.observe(boxRef.current);
     }
-    window.addEventListener("resize", scheduleResize);
+    window.addEventListener("resize", doResize);
+    window.addEventListener("ov:sidebar-settled", onSidebarSettled);
 
     return () => {
       if (rafId) cancelAnimationFrame(rafId);
-      if (endTimer) clearTimeout(endTimer);
       if (ro) ro.disconnect();
-      window.removeEventListener("resize", scheduleResize);
+      window.removeEventListener("resize", doResize);
+      window.removeEventListener("ov:sidebar-settled", onSidebarSettled);
       chart.dispose();
     };
   }, [geoReady, byDistrictLower, items, selectedDistrict, loading, onSelectDistrict]);
 
   return (
     <section className={`ov-card ov-map-panel ${className}`.trim()} aria-label="Uganda Districts Map">
-      <div className="ov-card-head">
-        <div className="ov-map-title-wrap">
-          <h3>Refugees by District</h3>
-          <div className="ov-map-sub" title={unmappedTooltip || undefined}>
-            {matchedTotal} mapped · {notMappedCount} not mapped to a district
+      {!hideHeader && (
+        <>
+          <div className="ov-card-head">
+            <div className="ov-map-title-wrap">
+              <h3>Refugees by District</h3>
+              <div className="ov-map-sub" title={unmappedTooltip || undefined}>
+                {matchedTotal} mapped · {notMappedCount} not mapped to a district
+              </div>
+            </div>
+            <div className="ov-card-head-right">
+              {selectedDistrict && (
+                <button
+                  type="button"
+                  className="ov-chip-clear"
+                  onClick={() => onSelectDistrict("")}
+                  aria-label={`Clear district filter ${displayDistrictName(selectedDistrict)}`}
+                >
+                  {displayDistrictName(selectedDistrict)} ✕
+                </button>
+              )}
+              {headerAction}
+            </div>
           </div>
-        </div>
-        <div className="ov-card-head-right">
-          {selectedDistrict && (
-            <button
-              type="button"
-              className="ov-chip-clear"
-              onClick={() => onSelectDistrict("")}
-              aria-label={`Clear district filter ${displayDistrictName(selectedDistrict)}`}
-            >
-              {displayDistrictName(selectedDistrict)} ✕
-            </button>
-          )}
-          {headerAction}
-        </div>
-      </div>
 
-      <div className="ov-map-section-line">
-        <svg className="ov-map-pin-icon" viewBox="0 0 16 16" width="12" height="12" aria-hidden="true">
-          <path
-            fill="currentColor"
-            d="M8 1.5a4.5 4.5 0 0 0-4.5 4.5c0 3.2 4.5 8.5 4.5 8.5s4.5-5.3 4.5-8.5A4.5 4.5 0 0 0 8 1.5Zm0 6.2a1.7 1.7 0 1 1 0-3.4 1.7 1.7 0 0 1 0 3.4Z"
-          />
-        </svg>
-        <span className="ov-map-section-label">Uganda Map</span>
-        <span className="ov-map-section-rule" aria-hidden="true" />
-      </div>
+          <div className="ov-map-section-line">
+            <svg className="ov-map-pin-icon" viewBox="0 0 16 16" width="12" height="12" aria-hidden="true">
+              <path
+                fill="currentColor"
+                d="M8 1.5a4.5 4.5 0 0 0-4.5 4.5c0 3.2 4.5 8.5 4.5 8.5s4.5-5.3 4.5-8.5A4.5 4.5 0 0 0 8 1.5Zm0 6.2a1.7 1.7 0 1 1 0-3.4 1.7 1.7 0 0 1 0 3.4Z"
+              />
+            </svg>
+            <span className="ov-map-section-label">Uganda Map</span>
+            <span className="ov-map-section-rule" aria-hidden="true" />
+          </div>
+        </>
+      )}
 
       {geoError ? (
         <div className="ov-empty" role="alert">Map boundary load failed: {geoError}</div>
@@ -261,31 +310,9 @@ export default function UgandaMapCard({
       ) : (
         <div className="ov-map-body">
           <div ref={boxRef} className="ov-map-box" aria-label="Uganda districts choropleth map" />
-          <ul className="ov-map-legend" aria-label="Map district legend">
-            {HIGHLIGHTED_DISTRICTS.map((hd) => {
-              const it = byDistrictLower[hd.name.toLowerCase()];
-              const txt = it ? formatDistrictCount(it) : "0";
-              return (
-                <li key={hd.name} className="ov-map-leg-item">
-                  <span className="ov-map-swatch" style={{ backgroundColor: hd.color }} />
-                  <span className="ov-map-leg-name">{hd.displayName}</span>
-                  <strong className="ov-map-leg-cnt">{txt}</strong>
-                </li>
-              );
-            })}
-            <li className="ov-map-leg-item ov-map-leg-wide">
-              <span className="ov-map-swatch-scale" aria-hidden="true">
-                {MAP_OTHER_STEPS.map((c) => (
-                  <span key={c} style={{ backgroundColor: c }} />
-                ))}
-              </span>
-              <span className="ov-map-leg-name">Other districts with records</span>
-            </li>
-            <li className="ov-map-leg-item ov-map-leg-wide">
-              <span className="ov-map-swatch ov-map-swatch--border" style={{ backgroundColor: MAP_NO_RECORDS_COLOR }} />
-              <span className="ov-map-leg-name">No records</span>
-            </li>
-          </ul>
+          {!hideLegend && (
+            <UgandaMapLegend byDistrictLower={byDistrictLower} showCounts={showLegendCounts} />
+          )}
         </div>
       )}
     </section>

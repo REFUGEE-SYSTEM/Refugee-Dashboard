@@ -140,6 +140,7 @@ def registry_kpis(
             row = _fetchone(conn, sql, params)
         m = settings.min_cell_size
         return {
+            "small_count_threshold": m,
             "total_registered": suppress_count(row.get("total_registered"), m),
             "active_count": suppress_count(row.get("active_count"), m),
             "pct_female": {"value": float(row.get("pct_female") or 0.0), "suppressed": False},

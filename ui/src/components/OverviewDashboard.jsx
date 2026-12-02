@@ -1,7 +1,13 @@
 import React, { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import * as echarts from "echarts";
 import EChartCard from "./EChartCard.jsx";
-import UgandaMapCard, { displayDistrictName, formatDistrictCount } from "./UgandaMapCard.jsx";
+import UgandaMapCard, {
+  LEGEND_COUNTS_EXPANDED,
+  LEGEND_COUNTS_PANEL,
+  UgandaMapLegend,
+  displayDistrictName,
+  formatDistrictCount,
+} from "./UgandaMapCard.jsx";
 import { formatCodeLabel } from "../config/labels.js";
 import { UGANDA_SILHOUETTE_PATH } from "../config/ugandaSilhouette.js";
 import {
@@ -53,10 +59,7 @@ function pctNum(cell, total) {
 }
 
 function isSmallGroup(cell) {
-  if (!cell) return false;
-  if (cell.small_group) return true;
-  const v = cell.value ?? 0;
-  return v > 0 && v < 5;
+  return Boolean(cell && cell.suppressed);
 }
 
 function buildQuery(params) {
@@ -148,8 +151,49 @@ export default function OverviewDashboard() {
   const pointerDownInsideSide = useRef(false);
   const lastExpandBtnRef = useRef(null);
   const modalRef = useRef(null);
+  const shellRef = useRef(null);
+  const firstSidebarMount = useRef(true);
 
   const sidebarExpanded = computeSidebarExpanded(sideState);
+
+  useEffect(() => {
+    if (firstSidebarMount.current) {
+      firstSidebarMount.current = false;
+      return;
+    }
+    const shell = shellRef.current;
+    if (typeof window !== "undefined") {
+      window.__ovSidebarAnimating = true;
+    }
+    if (shell) shell.classList.add("is-animating");
+
+    let settled = false;
+    const settle = () => {
+      if (settled) return;
+      settled = true;
+      if (typeof window !== "undefined") {
+        window.__ovSidebarAnimating = false;
+      }
+      if (shell) shell.classList.remove("is-animating");
+      requestAnimationFrame(() => {
+        if (typeof window !== "undefined") {
+          window.dispatchEvent(new CustomEvent("ov:sidebar-settled"));
+        }
+      });
+    };
+
+    const onEnd = (e) => {
+      if (e.target === shell && e.propertyName === "grid-template-columns") {
+        settle();
+      }
+    };
+    if (shell) shell.addEventListener("transitionend", onEnd);
+    const fallback = setTimeout(settle, 210);
+    return () => {
+      clearTimeout(fallback);
+      if (shell) shell.removeEventListener("transitionend", onEnd);
+    };
+  }, [sidebarExpanded]);
 
   useEffect(() => {
     document.title = "Registered Dashboard";
@@ -268,7 +312,7 @@ export default function OverviewDashboard() {
     if (hoverCloseTimer.current) clearTimeout(hoverCloseTimer.current);
     hoverOpenTimer.current = setTimeout(() => {
       dispatchSide({ type: "HOVER_ENTER" });
-    }, 120);
+    }, 60);
   };
 
   const handleSideMouseLeave = () => {
@@ -277,7 +321,17 @@ export default function OverviewDashboard() {
     if (pointerDownInsideSide.current || sideState.selectOpen) return;
     hoverCloseTimer.current = setTimeout(() => {
       dispatchSide({ type: "HOVER_LEAVE" });
-    }, 250);
+    }, 150);
+  };
+
+  const handleTogglePin = (e) => {
+    if (hoverOpenTimer.current) clearTimeout(hoverOpenTimer.current);
+    if (hoverCloseTimer.current) clearTimeout(hoverCloseTimer.current);
+    const byKeyboard = e?.detail === 0;
+    if (!byKeyboard && e?.currentTarget && typeof e.currentTarget.blur === "function") {
+      e.currentTarget.blur();
+    }
+    dispatchSide({ type: "TOGGLE_PIN", byKeyboard });
   };
 
   const openPanel = (panelId, e) => {
@@ -399,12 +453,14 @@ export default function OverviewDashboard() {
           data: [
             {
               value: topLegalPct,
-              name: topLegal ? formatCodeLabel(topLegal.label) : "",
-              title: { offsetCenter: ["0%", "26%"], fontSize: 10, color: AXIS_TEXT },
+              name: topLegal
+                ? formatCodeLabel(topLegal.label).replace("Recognised refugee", "Recognised\nrefugee")
+                : "",
+              title: { offsetCenter: ["0%", "26%"], fontSize: 10, lineHeight: 12, color: AXIS_TEXT },
               detail: {
                 valueAnimation: true,
-                offsetCenter: ["0%", "-8%"],
-                fontSize: 22,
+                offsetCenter: ["0%", "-10%"],
+                fontSize: 21,
                 fontWeight: 800,
                 color: "#173456",
                 formatter: "{value}%",
@@ -422,14 +478,14 @@ export default function OverviewDashboard() {
     () => ({
       color: ["#DC4C3E"],
       tooltip: { trigger: "axis" },
-      grid: { left: 36, right: 22, top: 26, bottom: 26 },
+      grid: { left: 36, right: 24, top: 26, bottom: 28 },
       xAxis: {
         type: "category",
         boundaryGap: false,
         data: ageItems.map((i) => i.label),
         axisLine: { lineStyle: { color: GRID_LINE } },
         axisTick: { show: false },
-        axisLabel: { interval: 0, fontSize: 12, color: AXIS_TEXT },
+        axisLabel: { interval: 0, fontSize: 11, margin: 10, color: AXIS_TEXT },
       },
       yAxis: {
         type: "value",
@@ -550,7 +606,7 @@ export default function OverviewDashboard() {
           const p = params?.[0];
           if (!p) return "";
           const b = hhBuckets[p.dataIndex];
-          return `Size ${p.name}: ${p.value}${isSmallGroup(b) ? " (<5)" : ""}`;
+          return `Size ${p.name}: ${fmtCell(b)}`;
         },
       },
       grid: { left: 30, right: 10, top: 24, bottom: 22 },
@@ -564,8 +620,9 @@ export default function OverviewDashboard() {
       yAxis: {
         type: "value",
         minInterval: 1,
+        splitNumber: 2,
         splitLine: { lineStyle: { color: GRID_LINE } },
-        axisLabel: { fontSize: 12, color: AXIS_TEXT },
+        axisLabel: { fontSize: 11, color: AXIS_TEXT },
       },
       series: [
         {
@@ -579,10 +636,7 @@ export default function OverviewDashboard() {
             color: "#173456",
             fontSize: 12,
             fontWeight: 700,
-            formatter: (p) => {
-              const b = hhBuckets[p.dataIndex];
-              return isSmallGroup(b) ? `${p.value}*` : `${p.value}`;
-            },
+            formatter: (p) => fmtCell(hhBuckets[p.dataIndex]),
           },
           labelLayout: { hideOverlap: true },
         },
@@ -601,11 +655,11 @@ export default function OverviewDashboard() {
           countryItems.map((i) => `${formatCodeLabel(i.label)}: ${fmtCell(i)}`).join("<br/>"),
       },
       radar: {
-        radius: "46%",
+        radius: "42%",
         center: ["52%", "52%"],
         axisNameGap: 6,
         splitNumber: 3,
-        axisName: { color: "#173456", fontSize: 11, fontWeight: 600 },
+        axisName: { color: "#173456", fontSize: 10.5, fontWeight: 600 },
         splitLine: { lineStyle: { color: GRID_LINE } },
         splitArea: { areaStyle: { color: ["#FFFFFF", "#F8FAFC"] } },
         indicator: countryItems.map((i) => ({
@@ -639,13 +693,13 @@ export default function OverviewDashboard() {
         itemHeight: 10,
         textStyle: { fontSize: 12, color: "#173456" },
       },
-      grid: { left: 34, right: 10, top: 20, bottom: 44 },
+      grid: { left: 34, right: 12, top: 20, bottom: 44 },
       xAxis: {
         type: "category",
         data: ageItems.map((b) => b.label),
         axisLine: { lineStyle: { color: GRID_LINE } },
         axisTick: { show: false },
-        axisLabel: { interval: 0, fontSize: 12, color: AXIS_TEXT },
+        axisLabel: { interval: 0, fontSize: 11, margin: 10, color: AXIS_TEXT },
       },
       yAxis: {
         type: "value",
@@ -684,38 +738,79 @@ export default function OverviewDashboard() {
     [ageItems]
   );
 
+  const byDistrictLower = useMemo(() => {
+    const map = {};
+    (data.districts?.items || []).forEach((it) => {
+      if (it.district) map[it.district.toLowerCase()] = it;
+    });
+    return map;
+  }, [data.districts]);
+
+  const smallCountThreshold = k.small_count_threshold ?? 0;
+
   const renderExpandedContent = () => {
     if (!expandedPanel) return null;
     if (expandedPanel === "map") {
-      const distItems = data.districts?.items || [];
+      const distItems = [...(data.districts?.items || [])].sort(
+        (a, b) => (b.value ?? 0) - (a.value ?? 0)
+      );
+      const matchedTotal = data.districts?.matched_count?.value ?? 0;
+      const totalCount = data.districts?.total_count?.value ?? 0;
+      const notMappedCount = Math.max(0, totalCount - matchedTotal);
       return (
-        <div className="ov-modal-split">
-          <div className="ov-modal-chart">
-            <UgandaMapCard
-              districtsData={data.districts}
-              selectedDistrict={filters.district || ""}
-              onSelectDistrict={toggleDistrict}
-              loading={loading}
-              headerAction={<ExpandBtn title="Refugees by District" expanded onClick={() => setExpandedPanel(null)} />}
-            />
+        <>
+          <div className="ov-modal-head">
+            <div className="ov-modal-title-group">
+              <h3>Refugees by District</h3>
+              <div className="ov-map-sub">
+                {matchedTotal} mapped · {notMappedCount} not mapped to a district
+              </div>
+            </div>
+            <ExpandBtn title="Refugees by District" expanded onClick={() => setExpandedPanel(null)} />
           </div>
-          <div className="ov-modal-table-wrap">
-            <h4>District Counts</h4>
-            <table className="ov-modal-table">
-              <thead>
-                <tr><th>District</th><th>Count</th></tr>
-              </thead>
-              <tbody>
-                {distItems.map((d) => (
-                  <tr key={d.district}>
-                    <td>{displayDistrictName(d.district)}</td>
-                    <td>{formatDistrictCount(d)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+          <div className="ov-modal-body">
+            <div className="ov-modal-map-grid">
+              <div className="ov-modal-map-left">
+                <div className="ov-modal-map-canvas">
+                  <UgandaMapCard
+                    districtsData={data.districts}
+                    selectedDistrict={filters.district || ""}
+                    onSelectDistrict={toggleDistrict}
+                    loading={loading}
+                    hideHeader
+                    hideLegend
+                  />
+                </div>
+                <div className="ov-modal-table-wrap is-map-table">
+                  <h4>District counts</h4>
+                  <div className="ov-modal-table-scroll">
+                    <table className="ov-modal-table">
+                      <thead>
+                        <tr><th>District</th><th>Refugees</th></tr>
+                      </thead>
+                      <tbody>
+                        {distItems.map((d) => (
+                          <tr key={d.district}>
+                            <td>{displayDistrictName(d.district)}</td>
+                            <td>{formatDistrictCount(d)}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              </div>
+              <div className="ov-modal-map-right">
+                <h4>Legend</h4>
+                <UgandaMapLegend
+                  byDistrictLower={byDistrictLower}
+                  showCounts={LEGEND_COUNTS_EXPANDED}
+                  className="is-expanded-legend"
+                />
+              </div>
+            </div>
           </div>
-        </div>
+        </>
       );
     }
 
@@ -733,7 +828,7 @@ export default function OverviewDashboard() {
         cols: ["Age Band", "Count", "%"],
       },
       insights: {
-        title: "Registry insights, % of registered",
+        title: "Registry insights",
         option: insightsOption,
         rows: insightsData.map((r) => [r.label, fmtCell(r.cell), `${pctNum(r.cell, totalReg)}%`]),
         cols: ["Indicator", "Count", "%"],
@@ -754,7 +849,7 @@ export default function OverviewDashboard() {
         cols: ["Origin", "Count", "%"],
       },
       gender: {
-        title: "Gender & Age Profile",
+        title: "Gender & age",
         option: genderStackedOption,
         rows: ageItems.map((b) => [b.label, fmtCell(b.female), fmtCell(b.male), fmtCell(b)]),
         cols: ["Age Band", "Women", "Men", "Total"],
@@ -763,35 +858,40 @@ export default function OverviewDashboard() {
     const cfg = configs[expandedPanel];
     if (!cfg) return null;
     return (
-      <div className="ov-modal-split">
-        <div className="ov-modal-chart">
-          <EChartCard
-            title={cfg.title}
-            loading={loading}
-            isEmpty={false}
-            option={cfg.option}
-            headerAction={<ExpandBtn title={cfg.title} expanded onClick={() => setExpandedPanel(null)} />}
-          />
+      <>
+        <div className="ov-modal-head">
+          <h3>{cfg.title}</h3>
+          <ExpandBtn title={cfg.title} expanded onClick={() => setExpandedPanel(null)} />
         </div>
-        <div className="ov-modal-table-wrap">
-          <h4>Summary Data</h4>
-          <table className="ov-modal-table">
-            <thead>
-              <tr>{cfg.cols.map((c) => <th key={c}>{c}</th>)}</tr>
-            </thead>
-            <tbody>
-              {cfg.rows.map((r, idx) => (
-                <tr key={idx}>{r.map((cell, ci) => <td key={ci}>{cell}</td>)}</tr>
-              ))}
-            </tbody>
-          </table>
+        <div className="ov-modal-body">
+          <div className="ov-modal-chart-full">
+            <EChartCard
+              title=""
+              loading={loading}
+              isEmpty={false}
+              option={cfg.option}
+            />
+          </div>
+          <div className="ov-modal-table-wrap">
+            <h4>Summary data</h4>
+            <table className="ov-modal-table">
+              <thead>
+                <tr>{cfg.cols.map((c) => <th key={c}>{c}</th>)}</tr>
+              </thead>
+              <tbody>
+                {cfg.rows.map((r, idx) => (
+                  <tr key={idx}>{r.map((cell, ci) => <td key={ci}>{cell}</td>)}</tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </div>
-      </div>
+      </>
     );
   };
 
   return (
-    <div className={`ov-shell ${sidebarExpanded ? "is-side-open" : "is-side-rail"}`}>
+    <div ref={shellRef} className={`ov-shell ${sidebarExpanded ? "is-side-open" : "is-side-rail"}`}>
       <aside
         className={`ov-sidebar ${sidebarExpanded ? "is-expanded" : "is-collapsed"}`}
         aria-label="Registry Filters Sidebar"
@@ -799,7 +899,10 @@ export default function OverviewDashboard() {
         onMouseLeave={handleSideMouseLeave}
         onMouseDown={() => { pointerDownInsideSide.current = true; }}
         onMouseUp={() => { pointerDownInsideSide.current = false; }}
-        onFocus={() => dispatchSide({ type: "FOCUS_IN" })}
+        onFocus={(e) => {
+          const isKeyboard = Boolean(e.target?.matches?.(":focus-visible"));
+          if (isKeyboard) dispatchSide({ type: "FOCUS_IN", isKeyboard: true });
+        }}
         onBlur={(e) => {
           if (!e.currentTarget.contains(e.relatedTarget)) {
             dispatchSide({ type: "FOCUS_OUT" });
@@ -807,6 +910,8 @@ export default function OverviewDashboard() {
           }
         }}
       >
+        <div className="ov-sidebar-clip">
+        <div className="ov-sidebar-inner">
         <div className="ov-side-top">
           <div className="ov-side-brand">
             <img src="/uganda-flag.png" alt="Uganda flag mark" width="38" height="19" className="ov-side-flag" />
@@ -870,6 +975,8 @@ export default function OverviewDashboard() {
           <div className="ov-side-meta">Data as of {asOf} · Fictional demo data</div>
           <span className="ov-role-chip">Staff Registrar</span>
         </div>
+        </div>
+        </div>
 
         <button
           type="button"
@@ -877,7 +984,7 @@ export default function OverviewDashboard() {
           aria-pressed={sideState.pinned}
           title={sideState.pinned ? "Unpin sidebar" : "Pin sidebar open"}
           aria-label={sideState.pinned ? "Unpin sidebar" : "Pin sidebar open"}
-          onClick={() => dispatchSide({ type: "TOGGLE_PIN" })}
+          onClick={handleTogglePin}
         >
           {sideState.pinned ? (
             <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
@@ -981,11 +1088,11 @@ export default function OverviewDashboard() {
 
             {/* 3. Registry insights (rounded progress bars + chips) */}
             <EChartCard
-              title="Registry insights, % of registered"
+              title="Registry insights"
               loading={loading}
               isEmpty={!totalReg}
               option={insightsOption}
-              headerAction={<ExpandBtn title="Registry insights, % of registered" onClick={(e) => openPanel("insights", e)} />}
+              headerAction={<ExpandBtn title="Registry insights" onClick={(e) => openPanel("insights", e)} />}
             />
 
             {/* 4. Refugees by District (29% map panel) */}
@@ -994,20 +1101,21 @@ export default function OverviewDashboard() {
               selectedDistrict={filters.district || ""}
               onSelectDistrict={toggleDistrict}
               loading={loading}
+              showLegendCounts={LEGEND_COUNTS_PANEL}
               headerAction={<ExpandBtn title="Refugees by District" onClick={(e) => openPanel("map", e)} />}
             />
 
             {/* 5. Household Composition (3 small ring gauges + bucket columns) */}
             <section className="ov-card ov-hh-panel" aria-label="Household Composition">
               <div className="ov-card-head">
-                <h3>Household Composition</h3>
-                <div className="ov-card-head-right">
+                <div className="ov-hh-title-row">
+                  <h3>Household Composition</h3>
                   <div className="ov-hh-chips">
                     <span className="ov-hh-chip">Avg {comp.avg_hh_size ? Number(comp.avg_hh_size).toFixed(1) : "—"}</span>
                     <span className="ov-hh-chip">People {fmtCell(comp.total_hh_people)}</span>
                   </div>
-                  <ExpandBtn title="Household Composition" onClick={(e) => openPanel("household", e)} />
                 </div>
+                <ExpandBtn title="Household Composition" onClick={(e) => openPanel("household", e)} />
               </div>
               <div className="ov-hh-body">
                 <div className="ov-hh-gauges">
@@ -1044,9 +1152,9 @@ export default function OverviewDashboard() {
               )}
             </section>
 
-            {/* 7. Gender & Age Profile (stacked columns + Women % ring gauge) */}
+            {/* 7. Gender & age (stacked columns + Women % ring gauge) */}
             <EChartCard
-              title="Gender & Age Profile"
+              title="Gender & age"
               loading={loading}
               isEmpty={!ageItems.length}
               option={genderStackedOption}
@@ -1056,12 +1164,17 @@ export default function OverviewDashboard() {
                   <span>{femalePct}% W</span>
                 </span>
               }
-              headerAction={<ExpandBtn title="Gender & Age Profile" onClick={(e) => openPanel("gender", e)} />}
+              headerAction={<ExpandBtn title="Gender & age" onClick={(e) => openPanel("gender", e)} />}
             />
           </div>
 
           <footer className="ov-footer">
-            Goal: Aggregates only (no names, internal/functional IDs, or account numbers) · Groups under 5 flagged (&lt;5) · Fictional demo data · Boundaries: geoBoundaries gbOpen UGA (CC BY 4.0) · Data as of {asOf}
+            Goal: Aggregates only (no names, internal/functional IDs, or account numbers)
+            {smallCountThreshold > 0
+              ? ` · Groups under ${smallCountThreshold} masked (<${smallCountThreshold})`
+              : ""}
+            {" · Fictional demo data · Boundaries: geoBoundaries gbOpen UGA (CC BY 4.0) · Data as of "}
+            {asOf}
           </footer>
         </main>
 
@@ -1075,7 +1188,7 @@ export default function OverviewDashboard() {
               if (e.target === e.currentTarget) setExpandedPanel(null);
             }}
           >
-            <div className="ov-modal-card" ref={modalRef}>
+            <div className={`ov-modal-card ${expandedPanel === "map" ? "is-map" : ""}`} ref={modalRef}>
               {renderExpandedContent()}
             </div>
           </div>

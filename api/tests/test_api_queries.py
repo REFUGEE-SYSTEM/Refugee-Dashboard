@@ -81,7 +81,10 @@ class TestApiQueries(unittest.TestCase):
         self.assertNotIn("APPROVED", pbms_sql)
 
     def test_min_cell_size_suppression(self):
-        self.assertEqual(suppress_count(3, 0), {"value": 3, "suppressed": False, "small_group": True})
+        # When SMALL_COUNT_THRESHOLD=0 (default), exact counts are returned with no masking/flagging
+        self.assertEqual(suppress_count(3, 0), {"value": 3, "suppressed": False, "small_group": False})
+        self.assertEqual(suppress_count(0, 0), {"value": 0, "suppressed": False, "small_group": False})
+        # When SMALL_COUNT_THRESHOLD>0 (e.g. 5), non-zero counts below threshold are masked server-side
         self.assertEqual(suppress_count(3, 5), {"value": None, "suppressed": True, "threshold": 5, "small_group": True})
         self.assertEqual(suppress_count(5, 5), {"value": 5, "suppressed": False, "small_group": False})
         self.assertEqual(suppress_count(0, 5), {"value": 0, "suppressed": False, "small_group": False})

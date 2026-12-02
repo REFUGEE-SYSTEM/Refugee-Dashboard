@@ -17,7 +17,13 @@ class Settings:
     bridge_port: int = int(os.environ.get("BRIDGE_DB_PORT", "5736"))
     bridge_db: str = os.environ.get("BRIDGE_DB_NAME", "g2pbridgedb")
     cache_ttl_seconds: int = int(os.environ.get("CACHE_TTL_SECONDS", "45"))
-    min_cell_size: int = int(os.environ.get("MIN_CELL_SIZE", "0"))
+    small_count_threshold: int = int(
+        os.environ.get("SMALL_COUNT_THRESHOLD", os.environ.get("MIN_CELL_SIZE", "0"))
+    )
+
+    @property
+    def min_cell_size(self) -> int:
+        return self.small_count_threshold
 
 
 def get_settings() -> Settings:

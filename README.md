@@ -13,4 +13,8 @@ Two standalone, read-only aggregate dashboards:
 
 See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), [docs/KNOWN_LIMITATIONS.md](docs/KNOWN_LIMITATIONS.md), [docs/LICENSES.md](docs/LICENSES.md), and [docs/VERSIONS.md](docs/VERSIONS.md).
 
+## Small-Count Masking (`SMALL_COUNT_THRESHOLD`)
+- `SMALL_COUNT_THRESHOLD` (default `0`): returns exact aggregate counts (including `0`–`4`) across KPIs, charts, expanded tables, and the Uganda map.
+- Set `SMALL_COUNT_THRESHOLD=5` (or any positive integer) on `dashboard-api` to mask non-zero counts `< N` server-side (`suppressed: true`, rendered as `<N` with a footer note). **Keep `SMALL_COUNT_THRESHOLD` above `0` before loading any real data.**
+
 - Header branding uses `/uganda-flag.png` (`126x64` @2x retina, displayed at `63x32` px, transparent RGBA PNG) in the sidebar and PBMS header, and `/uganda-flag-ribbon.png` (`654x192`, `9.8 KB`) + `/uganda-districts.geojson` (Uganda 137 districts, `142.9 KB`) on the Registered Dashboard; see [docs/ASSETS.md](docs/ASSETS.md). The sidebar bottom Uganda silhouette is an inline SVG path derived from `uganda-districts.geojson` (`ui/src/config/ugandaSilhouette.js`, no extra image asset).

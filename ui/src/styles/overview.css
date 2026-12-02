@@ -1,30 +1,83 @@
+:root {
+  --z-sidebar: 40;
+  --z-overlay: 1000;
+  --z-tooltip: 2000;
+}
+
 .ov-shell {
-  display: flex;
+  display: grid;
+  grid-template-columns: 64px minmax(0, 1fr);
   height: 100vh;
   overflow: hidden;
   background: var(--bg-page);
   color: var(--text-primary);
   font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  transition: grid-template-columns 150ms cubic-bezier(0.2, 0, 0, 1);
+}
+
+.ov-shell.is-side-open {
+  grid-template-columns: 280px minmax(0, 1fr);
+  transition: grid-template-columns 180ms cubic-bezier(0.2, 0, 0, 1);
+}
+
+.ov-shell.is-animating {
+  will-change: grid-template-columns;
 }
 
 /* ---------------- Hover-Rail Sidebar with Pin ---------------- */
 .ov-sidebar {
   position: relative;
-  width: 64px;
-  flex-shrink: 0;
+  width: 100%;
+  min-width: 0;
   background: linear-gradient(180deg, var(--blue-900) 0%, var(--blue-800) 100%);
   color: #ffffff;
-  padding: 12px 10px;
+  z-index: var(--z-sidebar);
+  contain: layout style;
+}
+
+.ov-sidebar-clip {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+}
+
+.ov-sidebar-inner {
+  width: 280px;
+  height: 100%;
+  padding: 14px;
   display: flex;
   flex-direction: column;
   gap: 12px;
-  transition: width 200ms ease;
-  z-index: 15;
+  box-sizing: border-box;
 }
 
-.ov-sidebar.is-expanded {
-  width: 280px;
-  padding: 14px;
+.ov-sidebar.is-collapsed .ov-side-brand-text,
+.ov-sidebar.is-collapsed .ov-side-filters,
+.ov-sidebar.is-collapsed .ov-side-bottom {
+  opacity: 0;
+  pointer-events: none;
+  visibility: hidden;
+}
+
+.ov-sidebar.is-expanded .ov-side-brand-text,
+.ov-sidebar.is-expanded .ov-side-filters,
+.ov-sidebar.is-expanded .ov-side-bottom {
+  opacity: 1;
+  transition: opacity 140ms ease;
+}
+
+.ov-rail-indicator {
+  margin-top: 10px;
+  width: 36px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  color: #dbeafe;
+}
+
+.ov-sidebar.is-expanded .ov-rail-indicator {
+  display: none;
 }
 
 .ov-side-top {
@@ -60,24 +113,7 @@
   color: #dbeafe;
 }
 
-.ov-sidebar.is-collapsed .ov-side-brand-text,
-.ov-sidebar.is-collapsed .ov-side-filters,
-.ov-sidebar.is-collapsed .ov-side-bottom {
-  display: none;
-}
-
-.ov-rail-indicator {
-  margin-top: 10px;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 6px;
-  color: #dbeafe;
-}
-
-.ov-sidebar.is-expanded .ov-rail-indicator {
-  display: none;
-}
+/* removed duplicate collapsed/rail rules */
 
 .ov-rail-badge {
   min-width: 22px;
@@ -485,6 +521,7 @@
   min-height: 0;
   min-width: 0;
   overflow: hidden;
+  contain: layout style paint;
 }
 
 .ov-card h3,
@@ -493,10 +530,19 @@
   font-size: 13px;
   font-weight: 700;
   color: var(--text-primary);
-  line-height: 1.2;
-  white-space: nowrap;
+  line-height: 1.25;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
   overflow: hidden;
-  text-overflow: ellipsis;
+}
+
+.ov-hh-title-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex-wrap: wrap;
 }
 
 .ov-card-head {
@@ -724,11 +770,19 @@
   display: flex;
   align-items: center;
   gap: 6px;
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--text-muted);
-  margin-bottom: 4px;
+  font-size: 14px;
+  font-weight: 800;
+  color: #173456;
+  letter-spacing: 0.02em;
+  margin-bottom: 6px;
   flex-shrink: 0;
+}
+
+.ov-map-section-label {
+  font-size: 14px;
+  font-weight: 800;
+  color: #173456;
+  letter-spacing: 0.02em;
 }
 
 .ov-map-pin-icon {
@@ -834,63 +888,145 @@
 
 /* ---------------- Expanded Panel Modal ---------------- */
 .ov-modal-backdrop {
-  position: absolute;
+  position: fixed;
   inset: 0;
-  background: rgba(15, 47, 99, 0.45);
-  z-index: 40;
+  background: rgba(15, 47, 99, 0.48);
+  z-index: var(--z-overlay);
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 18px;
+  padding: 20px;
   animation: ovFadeIn 180ms ease;
 }
 
 .ov-modal-card {
-  width: 100%;
-  height: 100%;
+  width: clamp(640px, 56vw, 1040px);
+  max-height: 75vh;
   background: #ffffff;
   border-radius: 16px;
-  padding: 16px;
-  box-shadow: 0 18px 40px rgba(15, 47, 99, 0.25);
+  box-shadow: 0 24px 60px rgba(10, 28, 52, 0.28);
   display: flex;
   flex-direction: column;
   min-height: 0;
+  overflow: hidden;
   animation: ovScaleIn 180ms ease;
 }
 
-.ov-modal-split {
-  flex: 1;
-  min-height: 0;
-  display: grid;
-  grid-template-columns: minmax(0, 1.8fr) minmax(240px, 0.8fr);
-  gap: 16px;
+.ov-modal-card.is-map {
+  max-height: 80vh;
 }
 
-.ov-modal-chart {
+.ov-modal-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 18px;
+  border-bottom: 1px solid var(--border-subtle);
+  flex-shrink: 0;
+}
+
+.ov-modal-title-group {
+  min-width: 0;
+  flex: 1;
+}
+
+.ov-modal-head h3 {
+  margin: 0;
+  padding: 0;
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--text-primary);
+  white-space: nowrap;
+  overflow: visible;
+  text-overflow: clip;
+}
+
+.ov-modal-body {
+  flex: 1;
   min-height: 0;
+  overflow-y: auto;
+  padding: 14px 18px 18px;
   display: flex;
   flex-direction: column;
+  gap: 14px;
 }
 
-.ov-modal-chart .card,
-.ov-modal-chart .ov-map-panel {
-  flex: 1;
+.ov-modal-chart-full {
+  width: 100%;
+  height: clamp(260px, 36vh, 360px);
+  flex-shrink: 0;
+}
+
+.ov-modal-chart-full .card {
+  height: 100%;
   border: none;
   box-shadow: none;
   padding: 0;
 }
 
-.ov-modal-table-wrap {
-  border-left: 1px solid var(--border-subtle);
-  padding-left: 14px;
-  overflow-y: auto;
-  min-height: 0;
+.ov-modal-map-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
 }
 
+.ov-modal-map-left {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.ov-modal-map-canvas {
+  width: 100%;
+  height: clamp(240px, 36vh, 340px);
+}
+
+.ov-modal-map-canvas .ov-map-panel {
+  height: 100%;
+  border: none;
+  box-shadow: none;
+  padding: 0;
+}
+
+.ov-modal-map-right {
+  min-width: 0;
+  background: #f8fafc;
+  border: 1px solid var(--border-subtle);
+  border-radius: 12px;
+  padding: 12px 14px;
+}
+
+.ov-modal-map-right h4,
 .ov-modal-table-wrap h4 {
   margin: 0 0 8px;
   font-size: 13px;
+  font-weight: 700;
   color: var(--text-primary);
+}
+
+.ov-map-legend.is-expanded-legend {
+  grid-template-columns: 1fr;
+  gap: 8px;
+  font-size: 14px;
+}
+
+.ov-map-legend.is-expanded-legend .ov-map-leg-item {
+  font-size: 14px;
+}
+
+.ov-modal-table-wrap {
+  width: 100%;
+  min-height: 0;
+}
+
+.ov-modal-table-wrap.is-map-table .ov-modal-table-scroll {
+  max-height: 28vh;
+  overflow-y: auto;
+  border: 1px solid var(--border-subtle);
+  border-radius: 10px;
 }
 
 .ov-modal-table {
@@ -899,10 +1035,17 @@
   font-size: 12px;
 }
 
+.ov-modal-table th {
+  position: sticky;
+  top: 0;
+  background: #f8fafc;
+  z-index: 1;
+}
+
 .ov-modal-table th,
 .ov-modal-table td {
   text-align: left;
-  padding: 5px 6px;
+  padding: 6px 8px;
   border-bottom: 1px solid var(--border-subtle);
 }
 
@@ -934,11 +1077,13 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .ov-shell,
   .ov-sidebar,
+  .ov-sidebar-inner,
   .ov-modal-backdrop,
   .ov-modal-card {
-    transition: none;
-    animation: none;
+    transition: none !important;
+    animation: none !important;
   }
 }
 

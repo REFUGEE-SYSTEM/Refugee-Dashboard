@@ -48,6 +48,42 @@ test("sidebar state transitions: collapsed, hover-open, focus-open, select-open,
   assert.equal(computeSidebarExpanded(s), true);
 });
 
+test("pinned -> collapsed on unpin click despite hover/focus, and reopens after pointer leaves", () => {
+  let s = createInitialSidebarState(false, false);
+  s = sidebarReducer(s, { type: "HOVER_ENTER" });
+  s = sidebarReducer(s, { type: "FOCUS_IN", isKeyboard: true });
+  s = sidebarReducer(s, { type: "TOGGLE_PIN" });
+  assert.equal(getSidebarMode(s), "pinned");
+
+  // Mouse click unpin while pointer is still over sidebar and focus was inside
+  s = sidebarReducer(s, { type: "TOGGLE_PIN", byKeyboard: false });
+  assert.equal(computeSidebarExpanded(s), false);
+  assert.equal(getSidebarMode(s), "collapsed");
+
+  // Hover-enter while pointer never left is suppressed
+  s = sidebarReducer(s, { type: "HOVER_ENTER" });
+  assert.equal(computeSidebarExpanded(s), false);
+
+  // Mouse-click focus does not trigger focus-open
+  s = sidebarReducer(s, { type: "FOCUS_IN", isKeyboard: false });
+  assert.equal(computeSidebarExpanded(s), false);
+
+  // Pointer leaves and enters again -> reopens by hover
+  s = sidebarReducer(s, { type: "HOVER_LEAVE" });
+  s = sidebarReducer(s, { type: "HOVER_ENTER" });
+  assert.equal(computeSidebarExpanded(s), true);
+  assert.equal(getSidebarMode(s), "hover-open");
+
+  // Keyboard unpin stays focus-open while focus is inside, collapses on FOCUS_OUT
+  s = sidebarReducer(s, { type: "TOGGLE_PIN" });
+  s = sidebarReducer(s, { type: "FOCUS_IN", isKeyboard: true });
+  s = sidebarReducer(s, { type: "TOGGLE_PIN", byKeyboard: true });
+  assert.equal(computeSidebarExpanded(s), true);
+  assert.equal(getSidebarMode(s), "focus-open");
+  s = sidebarReducer(s, { type: "FOCUS_OUT" });
+  assert.equal(computeSidebarExpanded(s), false);
+});
+
 test("localStorage pin persistence works and handles blocked storage safely", () => {
   const store = new Map();
   const mockStorage = {

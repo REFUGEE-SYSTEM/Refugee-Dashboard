@@ -1,5 +1,6 @@
 import React, { useEffect, useRef } from "react";
 import * as echarts from "echarts";
+import { withBodyTooltip } from "../utils/tooltipConfig";
 
 function prefersReducedMotion() {
   return (
@@ -36,37 +37,45 @@ export default function EChartCard({
     chartRef.current = chart;
 
     const reduceMotion = prefersReducedMotion();
-    chart.setOption(
-      {
-        animation: !reduceMotion,
-        animationDuration: reduceMotion ? 0 : 300,
-        animationDurationUpdate: reduceMotion ? 0 : 300,
-        ...option,
-      },
-      true
-    );
+    const mergedOption = {
+      animation: !reduceMotion,
+      animationDuration: reduceMotion ? 0 : 300,
+      animationDurationUpdate: reduceMotion ? 0 : 300,
+      ...option,
+      ...(option?.tooltip ? { tooltip: withBodyTooltip(option.tooltip) } : {}),
+    };
+    chart.setOption(mergedOption, true);
 
     let rafId = null;
-    let endTimer = null;
-    const scheduleResize = () => {
+    const doResize = () => {
       if (rafId) cancelAnimationFrame(rafId);
-      rafId = requestAnimationFrame(() => chart.resize());
-      if (endTimer) clearTimeout(endTimer);
-      endTimer = setTimeout(() => chart.resize(), 220);
+      rafId = requestAnimationFrame(() => {
+        if (!chart.isDisposed()) {
+          chart.resize({ animation: { duration: 0 } });
+        }
+      });
+    };
+    const onResizeObserver = () => {
+      if (typeof window !== "undefined" && window.__ovSidebarAnimating) return;
+      doResize();
+    };
+    const onSidebarSettled = () => {
+      doResize();
     };
 
     let ro = null;
     if (typeof ResizeObserver !== "undefined") {
-      ro = new ResizeObserver(scheduleResize);
+      ro = new ResizeObserver(onResizeObserver);
       ro.observe(containerRef.current);
     }
-    window.addEventListener("resize", scheduleResize);
+    window.addEventListener("resize", doResize);
+    window.addEventListener("ov:sidebar-settled", onSidebarSettled);
 
     return () => {
       if (rafId) cancelAnimationFrame(rafId);
-      if (endTimer) clearTimeout(endTimer);
       if (ro) ro.disconnect();
-      window.removeEventListener("resize", scheduleResize);
+      window.removeEventListener("resize", doResize);
+      window.removeEventListener("ov:sidebar-settled", onSidebarSettled);
       chart.dispose();
       chartRef.current = null;
     };
