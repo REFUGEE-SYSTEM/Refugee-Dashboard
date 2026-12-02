@@ -1,8 +1,9 @@
 # Refugee-Dashboard
 
-Two standalone, read-only aggregate dashboards:
+Three standalone, read-only aggregate dashboards sharing a unified design system (`DashboardShell`):
 - **Refugee Registered Dashboard** (`http://127.0.0.1:8481/`, served by `dashboard-registry-ui`; `/overview` redirects 302 to `/`) — single-screen, registry-only analytics with a hover-rail filter sidebar (64 px collapsed, 280 px open/pinned), 6 KPI cards with mini ring gauges, 6 varied chart panels (ring gauge, gradient area, rounded progress bars, 3 household gauges + buckets, origin radar, stacked gender/age), expandable detail modals, and a 29% Uganda Districts Map with mild district tints and confirmed settlement-to-district mappings in `api/app/location_mapping.py`.
-- **PBMS Programme Dashboard** (`http://127.0.0.1:8482/`) — programme, cycle, entitlement, and disbursement analytics.
+- **Refugee Programme Dashboard** (`http://127.0.0.1:8482/`, served by `dashboard-pbms-ui`) — programme, entitlement, and disbursement cycle analytics (cash-only UGX totals separated from any commodity cycles).
+- **Refugee Payments Dashboard** (`http://127.0.0.1:8483/`, served by `dashboard-bridge-ui`) — G2P Bridge disbursements, payment funnel, reconciliation errors, and Example Bank ledger analytics with `Envelope source` filter (`PBMS programme cycles` default, `Test envelopes`, `All`).
 - **Aggregate API (FastAPI)** (`http://127.0.0.1:8480`)
 
 ## Quick Start

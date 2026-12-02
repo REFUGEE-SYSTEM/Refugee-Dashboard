@@ -8,9 +8,17 @@ from app.cache import TTLCache
 from app.location_mapping import HIGHLIGHTED_DISTRICTS, SETTLEMENT_TO_DISTRICT, load_geojson_districts, map_settlement_to_district
 from app.queries import (
     FORBIDDEN_PII_KEYS,
+    BridgeFilters,
     PbmsFilters,
     RegistryFilters,
     build_bgtask_where,
+    build_bridge_bank_ledger_sql,
+    build_bridge_daily_disbursed_sql,
+    build_bridge_disbursement_stages_sql,
+    build_bridge_envelope_where,
+    build_bridge_envelopes_overview_sql,
+    build_bridge_funnel_sql,
+    build_bridge_recon_errors_sql,
     build_pbms_list_where,
     build_registry_age_bands_sql,
     build_registry_composition_sql,
@@ -132,6 +140,45 @@ class TestApiQueries(unittest.TestCase):
         self.assertEqual(c.get_or_set("k", loader), {"ok": 1})
         self.assertEqual(c.get_or_set("k", loader), {"ok": 1})
         self.assertEqual(calls, 1)
+
+    def test_bridge_sql_builders_parameterized_cash_only_and_no_pii(self):
+        pbms_progs = ["Refugee Cash Program"]
+        f_pbms = BridgeFilters(
+            programme="Refugee Cash Program",
+            benefit_code="UGX_CASH",
+            date_from="2026-11-01",
+            date_to="2026-12-01",
+            payment_stage="RECONCILED",
+            envelope_source="pbms",
+        )
+        for builder in (
+            build_bridge_funnel_sql,
+            build_bridge_disbursement_stages_sql,
+            build_bridge_daily_disbursed_sql,
+            build_bridge_envelopes_overview_sql,
+        ):
+            sql, params = builder(f_pbms, pbms_progs)
+            self.assertIn("COMMODITY", sql)
+            self.assertNotIn("UGX_CASH", sql)
+            self.assertNotIn("2026-11-01", sql)
+            self.assertIn(pbms_progs, params)
+            for pii in FORBIDDEN_PII_KEYS:
+                if pii in ("disbursement_id", "bank_account", "bank_account_number", "financial_address"):
+                    # Only used in internal JOIN / IS NOT NULL predicate, never selected or returned
+                    self.assertNotIn(f"AS {pii}", sql)
+                else:
+                    self.assertNotIn(pii, sql)
+
+        w_test, p_test = build_bridge_envelope_where(BridgeFilters(envelope_source="test"), pbms_progs)
+        self.assertIn("NOT (e.benefit_program_mnemonic = ANY(%s))", w_test)
+        self.assertEqual(p_test, [pbms_progs])
+
+        w_all, p_all = build_bridge_envelope_where(BridgeFilters(envelope_source="all"), pbms_progs)
+        self.assertNotIn("ANY(%s)", w_all)
+        self.assertEqual(p_all, [])
+
+        self.assertIn("disbursement_error_recons", build_bridge_recon_errors_sql())
+        self.assertIn("accounting_logs", build_bridge_bank_ledger_sql())
 
 
 if __name__ == "__main__":

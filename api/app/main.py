@@ -9,9 +9,18 @@ from .cache import TTLCache
 from .config import Settings, get_settings
 from .location_mapping import map_settlement_to_district
 from .queries import (
+    BridgeFilters,
     PbmsFilters,
     RegistryFilters,
     build_bgtask_where,
+    build_bridge_bank_ledger_sql,
+    build_bridge_daily_disbursed_sql,
+    build_bridge_disb_where,
+    build_bridge_disbursement_stages_sql,
+    build_bridge_envelope_where,
+    build_bridge_envelopes_overview_sql,
+    build_bridge_funnel_sql,
+    build_bridge_recon_errors_sql,
     build_pbms_list_where,
     build_registry_age_bands_sql,
     build_registry_composition_sql,
@@ -744,5 +753,287 @@ def pbms_trend(f: PbmsFilters = Depends(_pbms_filters), settings: Settings = Dep
                 bg_params,
             )
         return {"items": rows}
+
+    return cache.get_or_set(key, _load)
+
+
+# ---------------- Dashboard 3: G2P Bridge Payments ----------------
+
+def _bridge_filters(
+    programme: Optional[str] = Query(None),
+    benefit_code: Optional[str] = Query(None),
+    envelope_id: Optional[str] = Query(None),
+    date_from: Optional[str] = Query(None),
+    date_to: Optional[str] = Query(None),
+    payment_stage: Optional[str] = Query(None),
+    envelope_source: str = Query("pbms"),
+) -> BridgeFilters:
+    src = envelope_source if envelope_source in ("pbms", "test", "all") else "pbms"
+    return BridgeFilters(
+        programme=programme or None,
+        benefit_code=benefit_code or None,
+        envelope_id=envelope_id or None,
+        date_from=date_from or None,
+        date_to=date_to or None,
+        payment_stage=payment_stage or None,
+        envelope_source=src,
+    )
+
+
+def _get_all_pbms_programmes(settings: Settings) -> List[str]:
+    with _connect(settings.db_host, settings.pbms_port, settings.pbms_db, settings.ro_user, settings.ro_password) as conn:
+        rows = _fetchall(conn, "SELECT program_mnemonic FROM g2p_program_definition ORDER BY id")
+    return [r["program_mnemonic"] for r in rows]
+
+
+@app.get("/api/bridge/filters")
+def bridge_filters(settings: Settings = Depends(get_settings)):
+    cache = _get_cache(settings)
+
+    def _load():
+        with _connect(settings.db_host, settings.bridge_port, settings.bridge_db, settings.ro_user, settings.ro_password) as conn:
+            progs = _fetchall(conn, "SELECT DISTINCT benefit_program_mnemonic AS v FROM disbursement_envelopes WHERE COALESCE(benefit_type, 'CASH_DIGITAL') <> 'COMMODITY' ORDER BY 1")
+            codes = _fetchall(conn, "SELECT DISTINCT benefit_code_mnemonic AS v FROM disbursement_envelopes WHERE COALESCE(benefit_type, 'CASH_DIGITAL') <> 'COMMODITY' ORDER BY 1")
+            envs = _fetchall(
+                conn,
+                """
+                SELECT id, created_at::date::text AS envelope_date, benefit_program_mnemonic AS programme
+                FROM disbursement_envelopes
+                WHERE COALESCE(benefit_type, 'CASH_DIGITAL') <> 'COMMODITY'
+                ORDER BY created_at DESC, benefit_program_mnemonic ASC
+                """,
+            )
+        return {
+            "programmes": [r["v"] for r in progs],
+            "benefit_codes": [r["v"] for r in codes],
+            "envelopes": [
+                {"value": str(r["id"]), "label": f"{r['envelope_date']} · {r['programme']}"}
+                for r in envs
+            ],
+            "payment_stages": [
+                "RECONCILED",
+                "SENT_TO_BANK",
+                "FA_RESOLVED",
+                "REVERSED",
+                "CANCELLED",
+                "UNRESOLVED_OR_PENDING",
+            ],
+            "envelope_sources": [
+                {"value": "pbms", "label": "PBMS programme cycles"},
+                {"value": "test", "label": "Test envelopes"},
+                {"value": "all", "label": "All"},
+            ],
+        }
+
+    return cache.get_or_set("bridge:filters", _load)
+
+
+@app.get("/api/bridge/kpis")
+def bridge_kpis(f: BridgeFilters = Depends(_bridge_filters), settings: Settings = Depends(get_settings)):
+    cache = _get_cache(settings)
+    key = f"bridge:kpis:{f}"
+
+    def _load():
+        m = settings.min_cell_size
+        pbms_progs = _get_all_pbms_programmes(settings)
+        f_sql, f_params = build_bridge_funnel_sql(f, pbms_progs)
+        d_sql, d_params = build_bridge_disbursement_stages_sql(f, pbms_progs)
+        with _connect(settings.db_host, settings.bridge_port, settings.bridge_db, settings.ro_user, settings.ro_password) as conn:
+            funnel = _fetchone(conn, f_sql, f_params)
+            stages = _fetchall(conn, d_sql, d_params)
+
+        declared = int(funnel.get("declared_disbursements") or 0)
+        shipped = int(funnel.get("shipped_disbursements") or 0)
+        reconciled = int(funnel.get("reconciled_disbursements") or 0)
+        reversed_cnt = int(funnel.get("reversed_disbursements") or 0)
+        total_disbursed = float(funnel.get("declared_amount") or 0.0)
+
+        stage_map = {r["payment_stage"]: r for r in stages}
+        failed_cnt = reversed_cnt + int(stage_map.get("CANCELLED", {}).get("disbursement_count") or 0)
+        avg_sec = stage_map.get("RECONCILED", {}).get("avg_sec_to_reconcile")
+        if avg_sec is None:
+            for r in stages:
+                if r.get("avg_sec_to_reconcile") is not None:
+                    avg_sec = r["avg_sec_to_reconcile"]
+                    break
+        rev_rate = round(100.0 * failed_cnt / declared, 1) if declared > 0 else 0.0
+
+        return {
+            "declared_disbursements": suppress_count(declared, m),
+            "shipped_to_bank": suppress_count(shipped, m),
+            "reconciled": suppress_count(reconciled, m),
+            "total_disbursed_ugx": {"value": total_disbursed, "suppressed": False},
+            "avg_sec_to_reconcile": float(avg_sec) if avg_sec is not None else None,
+            "reversal_or_failure_rate": {"value": rev_rate, "suppressed": False},
+            "small_count_threshold": m,
+        }
+
+    return cache.get_or_set(key, _load)
+
+
+@app.get("/api/bridge/charts/funnel")
+def bridge_funnel(f: BridgeFilters = Depends(_bridge_filters), settings: Settings = Depends(get_settings)):
+    cache = _get_cache(settings)
+    key = f"bridge:funnel:{f}"
+
+    def _load():
+        m = settings.min_cell_size
+        pbms_progs = _get_all_pbms_programmes(settings)
+        f_sql, f_params = build_bridge_funnel_sql(f, pbms_progs)
+        d_sql, d_params = build_bridge_disbursement_stages_sql(f, pbms_progs)
+        with _connect(settings.db_host, settings.bridge_port, settings.bridge_db, settings.ro_user, settings.ro_password) as conn:
+            row = _fetchone(conn, f_sql, f_params)
+            stages = _fetchall(conn, d_sql, d_params)
+
+        stage_counts = {r["payment_stage"]: int(r["disbursement_count"] or 0) for r in stages}
+        declared = int(row.get("declared_disbursements") or 0)
+        received = int(row.get("received_disbursements") or 0) or declared
+        addr_resolved = (
+            stage_counts.get("FA_RESOLVED", 0)
+            + stage_counts.get("SENT_TO_BANK", 0)
+            + stage_counts.get("RECONCILED", 0)
+            + stage_counts.get("REVERSED", 0)
+        )
+        funds_checked = int(row.get("funds_checked_envelopes") or 0)
+        funds_blocked = int(row.get("funds_blocked_envelopes") or 0)
+        shipped = int(row.get("shipped_disbursements") or 0)
+        reconciled = int(row.get("reconciled_disbursements") or 0)
+        reversed_cnt = int(row.get("reversed_disbursements") or 0)
+
+        items = [
+            {"stage": "Declared", **suppress_count(declared, m)},
+            {"stage": "Received", **suppress_count(received, m)},
+            {"stage": "Address resolved", **suppress_count(addr_resolved, m)},
+            {"stage": "Funds checked (env)", **suppress_count(funds_checked, m)},
+            {"stage": "Funds blocked (env)", **suppress_count(funds_blocked, m)},
+            {"stage": "Shipped", **suppress_count(shipped, m)},
+            {"stage": "Reconciled", **suppress_count(reconciled, m)},
+            {"stage": "Reversed", **suppress_count(reversed_cnt, m)},
+        ]
+        return {"items": items}
+
+    return cache.get_or_set(key, _load)
+
+
+@app.get("/api/bridge/charts/payment-stage")
+def bridge_payment_stage(f: BridgeFilters = Depends(_bridge_filters), settings: Settings = Depends(get_settings)):
+    cache = _get_cache(settings)
+    key = f"bridge:stage:{f}"
+
+    def _load():
+        m = settings.min_cell_size
+        pbms_progs = _get_all_pbms_programmes(settings)
+        sql, params = build_bridge_disbursement_stages_sql(f, pbms_progs)
+        with _connect(settings.db_host, settings.bridge_port, settings.bridge_db, settings.ro_user, settings.ro_password) as conn:
+            rows = _fetchall(conn, sql, params)
+        return {
+            "items": [
+                {
+                    "label": r["payment_stage"],
+                    **suppress_count(r["disbursement_count"], m),
+                    "total_amount": float(r["total_amount"] or 0),
+                }
+                for r in rows
+            ]
+        }
+
+    return cache.get_or_set(key, _load)
+
+
+@app.get("/api/bridge/charts/daily-disbursed")
+def bridge_daily_disbursed(f: BridgeFilters = Depends(_bridge_filters), settings: Settings = Depends(get_settings)):
+    cache = _get_cache(settings)
+    key = f"bridge:daily:{f}"
+
+    def _load():
+        m = settings.min_cell_size
+        pbms_progs = _get_all_pbms_programmes(settings)
+        sql, params = build_bridge_daily_disbursed_sql(f, pbms_progs)
+        with _connect(settings.db_host, settings.bridge_port, settings.bridge_db, settings.ro_user, settings.ro_password) as conn:
+            rows = _fetchall(conn, sql, params)
+        return {
+            "items": [
+                {
+                    "day": r["day"],
+                    "disbursement_count": suppress_count(r["disbursement_count"], m),
+                    "total_amount": float(r["total_amount"] or 0),
+                }
+                for r in rows
+            ]
+        }
+
+    return cache.get_or_set(key, _load)
+
+
+@app.get("/api/bridge/charts/recon-errors")
+def bridge_recon_errors(settings: Settings = Depends(get_settings)):
+    cache = _get_cache(settings)
+
+    def _load():
+        m = settings.min_cell_size
+        sql = build_bridge_recon_errors_sql()
+        with _connect(settings.db_host, settings.bridge_port, settings.bridge_db, settings.ro_user, settings.ro_password) as conn:
+            rows = _fetchall(conn, sql)
+        return {
+            "items": [
+                {"label": r["error_code"], **suppress_count(r["error_count"], m)}
+                for r in rows
+            ]
+        }
+
+    return cache.get_or_set("bridge:recon_errors", _load)
+
+
+@app.get("/api/bridge/charts/bank-ledger")
+def bridge_bank_ledger(settings: Settings = Depends(get_settings)):
+    cache = _get_cache(settings)
+
+    def _load():
+        m = settings.min_cell_size
+        sql = build_bridge_bank_ledger_sql()
+        with _connect(settings.db_host, settings.bridge_port, settings.examplebank_db, settings.ro_user, settings.ro_password) as conn:
+            rows = _fetchall(conn, sql)
+        return {
+            "items": [
+                {
+                    "label": r["debit_credit"],
+                    **suppress_count(r["tx_count"], m),
+                    "total_amount": float(r["total_amount"] or 0),
+                }
+                for r in rows
+            ]
+        }
+
+    return cache.get_or_set("bridge:bank_ledger", _load)
+
+
+@app.get("/api/bridge/charts/envelopes-overview")
+def bridge_envelopes_overview(f: BridgeFilters = Depends(_bridge_filters), settings: Settings = Depends(get_settings)):
+    cache = _get_cache(settings)
+    key = f"bridge:envelopes_overview:{f}"
+
+    def _load():
+        m = settings.min_cell_size
+        pbms_progs = _get_all_pbms_programmes(settings)
+        sql, params = build_bridge_envelopes_overview_sql(f, pbms_progs)
+        with _connect(settings.db_host, settings.bridge_port, settings.bridge_db, settings.ro_user, settings.ro_password) as conn:
+            rows = _fetchall(conn, sql, params)
+        return {
+            "items": [
+                {
+                    "envelope_date": r["envelope_date"],
+                    "programme": r["programme"],
+                    "benefit_code": r["benefit_code"],
+                    "declared": suppress_count(r["declared_count"], m),
+                    "declared_amount": float(r["declared_amount"] or 0),
+                    "funds_available": r["funds_available"],
+                    "funds_blocked": r["funds_blocked"],
+                    "shipped": suppress_count(r["shipped_count"], m),
+                    "reconciled": suppress_count(r["reconciled_count"], m),
+                    "reversed": suppress_count(r["reversed_count"], m),
+                }
+                for r in rows
+            ]
+        }
 
     return cache.get_or_set(key, _load)

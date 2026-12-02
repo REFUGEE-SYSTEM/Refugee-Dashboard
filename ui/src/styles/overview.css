@@ -224,7 +224,8 @@
   display: block;
 }
 
-.ov-sidebar .ov-filter-field select {
+.ov-sidebar .ov-filter-field select,
+.ov-sidebar .ov-filter-field input[type="date"] {
   width: 100%;
   padding: 6px 8px;
   border: 1px solid #bfdbfe;
@@ -273,7 +274,8 @@
 .ov-btn-primary:focus-visible,
 .ov-btn-side-clear:focus-visible,
 .ov-chip-clear:focus-visible,
-.ov-filter-field select:focus-visible {
+.ov-filter-field select:focus-visible,
+.ov-filter-field input[type="date"]:focus-visible {
   outline: 3px solid var(--ug-gold);
   outline-offset: 2px;
 }

@@ -21,6 +21,7 @@ services:
       SPAR_DB_NAME: ${SPAR_DB_NAME:-spardb}
       BRIDGE_DB_PORT: ${BRIDGE_DB_PORT:-5736}
       BRIDGE_DB_NAME: ${BRIDGE_DB_NAME:-g2pbridgedb}
+      EXAMPLEBANK_DB_NAME: ${EXAMPLEBANK_DB_NAME:-examplebankdb}
       CACHE_TTL_SECONDS: ${CACHE_TTL_SECONDS:-45}
       SMALL_COUNT_THRESHOLD: ${SMALL_COUNT_THRESHOLD:-${MIN_CELL_SIZE:-0}}
     healthcheck:
@@ -63,6 +64,26 @@ services:
       - "127.0.0.1:${PBMS_DASHBOARD_PORT:-8482}:8080"
     environment:
       DASHBOARD_MODE: pbms
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/healthz || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+    networks:
+      - refugee_dashboard_net
+
+  dashboard-bridge-ui:
+    build:
+      context: .
+      dockerfile: docker/ui/Dockerfile
+    restart: unless-stopped
+    depends_on:
+      dashboard-api:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${BRIDGE_DASHBOARD_PORT:-8483}:8080"
+    environment:
+      DASHBOARD_MODE: bridge
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/healthz || exit 1"]
       interval: 15s

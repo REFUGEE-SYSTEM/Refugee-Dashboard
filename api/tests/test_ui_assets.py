@@ -253,6 +253,42 @@ class TestUiHeaderLogo(unittest.TestCase):
                 self.assertIsNotNone(m, f"Missing label for {code} from {fname}")
                 self.assertNotEqual(m.group(1), code, f"Label for {code} must not be raw code")
 
+    def test_pbms_and_bridge_dashboards_titles_panels_and_semantic_palette(self):
+        with open(os.path.join(ROOT, "ui", "src", "config", "dashboards.js"), encoding="utf-8") as f:
+            dash_js = f.read()
+        for title in ("Refugee Registered Dashboard", "Refugee Programme Dashboard", "Refugee Payments Dashboard"):
+            self.assertIn(title, dash_js)
+        self.assertEqual(dash_js.count("Refugee Uganda"), 3)
+
+        with open(os.path.join(ROOT, "ui", "src", "components", "BridgeDashboard.jsx"), encoding="utf-8") as f:
+            br_jsx = f.read()
+        for removed in ("html2canvas", "Export CSV", "Screenshot", "handleBack"):
+            self.assertNotIn(removed, br_jsx)
+        for marker in ('type: "gauge"', 'type: "line"', "showBackground: true", 'stack: "ledger"', 'type: "funnel"'):
+            self.assertIn(marker, br_jsx)
+        for ptitle in (
+            "Payment Stage",
+            "Disbursed per Day (UGX)",
+            "Reconciliation Errors",
+            "Payment Funnel",
+            "Bank Ledger (Debits vs Credits)",
+            "Funds Status per Envelope",
+            "Envelopes Overview",
+        ):
+            self.assertIn(ptitle, br_jsx)
+
+        with open(os.path.join(ROOT, "ui", "src", "config", "paletteTokens.js"), encoding="utf-8") as f:
+            pal_js = f.read()
+        self.assertIn("SEMANTIC_COLORS", pal_js)
+        for k in ("declared", "entitled", "reconciled", "blocked", "shipped", "reversed"):
+            self.assertIn(f"{k}:", pal_js)
+
+        with open(os.path.join(ROOT, "docker-compose.yml"), encoding="utf-8") as f:
+            dc_yml = f.read()
+        self.assertIn("dashboard-bridge-ui:", dc_yml)
+        self.assertIn("DASHBOARD_MODE: bridge", dc_yml)
+        self.assertIn("8483", dc_yml)
+
 
 if __name__ == "__main__":
     unittest.main()

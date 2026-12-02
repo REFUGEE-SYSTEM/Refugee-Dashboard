@@ -23,8 +23,11 @@ FORBIDDEN_PII_KEYS = frozenset(
         "household_address",
         "place_of_birth",
         "beneficiary_id",
+        "disbursement_id",
         "registrant_id",
         "bank_account",
+        "bank_account_number",
+        "financial_address",
         "fa_value",
     }
 )
@@ -258,3 +261,183 @@ def build_pbms_list_where(f: PbmsFilters) -> Tuple[str, List[Any]]:
         clauses.append("bl.workflow_approval_status = %s")
         params.append(f.approval_status)
     return " AND ".join(clauses), params
+
+
+@dataclass(frozen=True)
+class BridgeFilters:
+    programme: Optional[str] = None
+    benefit_code: Optional[str] = None
+    envelope_id: Optional[str] = None
+    date_from: Optional[str] = None
+    date_to: Optional[str] = None
+    payment_stage: Optional[str] = None
+    envelope_source: str = "pbms"  # "pbms" | "test" | "all"
+
+
+BRIDGE_STAGE_CASE = """
+CASE
+  WHEN d.cancellation_status = 'CANCELLED' THEN 'CANCELLED'
+  WHEN r.disbursement_id IS NOT NULL AND r.reversal_found = true THEN 'REVERSED'
+  WHEN r.disbursement_id IS NOT NULL THEN 'RECONCILED'
+  WHEN bc.sponsor_bank_dispatch_status = 'PROCESSED' THEN 'SENT_TO_BANK'
+  WHEN fa.bank_account_number IS NOT NULL AND fa.bank_account_number <> '' THEN 'FA_RESOLVED'
+  ELSE 'UNRESOLVED_OR_PENDING'
+END
+""".strip()
+
+
+def build_bridge_envelope_where(
+    f: BridgeFilters,
+    pbms_programmes: Optional[List[str]] = None,
+) -> Tuple[str, List[Any]]:
+    clauses = ["COALESCE(e.benefit_type, 'CASH_DIGITAL') <> 'COMMODITY'"]
+    params: List[Any] = []
+    progs = list(pbms_programmes or [])
+    if f.envelope_source == "pbms":
+        clauses.append("e.benefit_program_mnemonic = ANY(%s)")
+        params.append(progs if progs else ["__NONE__"])
+    elif f.envelope_source == "test" and progs:
+        clauses.append("NOT (e.benefit_program_mnemonic = ANY(%s))")
+        params.append(progs)
+    if f.programme:
+        clauses.append("e.benefit_program_mnemonic = %s")
+        params.append(f.programme)
+    if f.benefit_code:
+        clauses.append("e.benefit_code_mnemonic = %s")
+        params.append(f.benefit_code)
+    if f.envelope_id:
+        clauses.append("e.id = %s")
+        params.append(f.envelope_id)
+    if f.date_from:
+        clauses.append("e.created_at::date >= %s::date")
+        params.append(f.date_from)
+    if f.date_to:
+        clauses.append("e.created_at::date <= %s::date")
+        params.append(f.date_to)
+    return " AND ".join(clauses), params
+
+
+def build_bridge_disb_where(
+    f: BridgeFilters,
+    pbms_programmes: Optional[List[str]] = None,
+) -> Tuple[str, List[Any]]:
+    env_where, params = build_bridge_envelope_where(f, pbms_programmes)
+    clauses = [env_where]
+    if f.payment_stage:
+        clauses.append(f"({BRIDGE_STAGE_CASE}) = %s")
+        params.append(f.payment_stage)
+    return " AND ".join(clauses), params
+
+
+def build_bridge_funnel_sql(
+    f: BridgeFilters,
+    pbms_programmes: Optional[List[str]] = None,
+) -> Tuple[str, List[Any]]:
+    where, params = build_bridge_envelope_where(f, pbms_programmes)
+    sql = f"""
+    SELECT
+      COUNT(DISTINCT e.id) AS envelopes,
+      COALESCE(SUM(e.number_of_disbursements), 0) AS declared_disbursements,
+      COALESCE(SUM(e.total_disbursement_quantity), 0) AS declared_amount,
+      COUNT(DISTINCT CASE WHEN ec.funds_available_with_bank = 'FUNDS_AVAILABLE' THEN e.id END) AS funds_checked_envelopes,
+      COUNT(DISTINCT CASE WHEN ec.funds_blocked_with_bank = 'FUNDS_BLOCK_SUCCESS' THEN e.id END) AS funds_blocked_envelopes,
+      COALESCE(SUM(ec.number_of_disbursements_received), 0) AS received_disbursements,
+      COALESCE(SUM(ec.number_of_disbursements_shipped), 0) AS shipped_disbursements,
+      COALESCE(SUM(ec.number_of_disbursements_reconciled), 0) AS reconciled_disbursements,
+      COALESCE(SUM(ec.number_of_disbursements_reversed), 0) AS reversed_disbursements
+    FROM disbursement_envelopes e
+    LEFT JOIN envelope_batch_status_for_cash ec ON ec.disbursement_envelope_id = e.id
+    WHERE {where}
+    """.strip()
+    return sql, params
+
+
+def build_bridge_disbursement_stages_sql(
+    f: BridgeFilters,
+    pbms_programmes: Optional[List[str]] = None,
+) -> Tuple[str, List[Any]]:
+    where, params = build_bridge_disb_where(f, pbms_programmes)
+    sql = f"""
+    SELECT
+      ({BRIDGE_STAGE_CASE}) AS payment_stage,
+      COUNT(*) AS disbursement_count,
+      COALESCE(SUM(d.disbursement_quantity), 0) AS total_amount,
+      ROUND(AVG(EXTRACT(EPOCH FROM (r.created_at - e.created_at)))::numeric, 2) AS avg_sec_to_reconcile
+    FROM disbursements d
+    JOIN disbursement_envelopes e ON e.id = d.disbursement_envelope_id
+    LEFT JOIN disbursement_batch_control bc ON bc.id = d.disbursement_batch_control_id
+    LEFT JOIN disbursement_resolution_financial_address fa ON fa.disbursement_id = d.id
+    LEFT JOIN disbursement_recons r ON r.disbursement_id = d.id
+    WHERE {where}
+    GROUP BY 1
+    ORDER BY disbursement_count DESC, payment_stage ASC
+    """.strip()
+    return sql, params
+
+
+def build_bridge_daily_disbursed_sql(
+    f: BridgeFilters,
+    pbms_programmes: Optional[List[str]] = None,
+) -> Tuple[str, List[Any]]:
+    where, params = build_bridge_disb_where(f, pbms_programmes)
+    sql = f"""
+    SELECT
+      DATE_TRUNC('day', d.created_at)::date::text AS day,
+      COUNT(*) AS disbursement_count,
+      COALESCE(SUM(d.disbursement_quantity), 0)::float AS total_amount
+    FROM disbursements d
+    JOIN disbursement_envelopes e ON e.id = d.disbursement_envelope_id
+    LEFT JOIN disbursement_batch_control bc ON bc.id = d.disbursement_batch_control_id
+    LEFT JOIN disbursement_resolution_financial_address fa ON fa.disbursement_id = d.id
+    LEFT JOIN disbursement_recons r ON r.disbursement_id = d.id
+    WHERE {where}
+    GROUP BY 1
+    ORDER BY 1 ASC
+    """.strip()
+    return sql, params
+
+
+def build_bridge_recon_errors_sql() -> str:
+    return """
+    SELECT COALESCE(error_reason, 'UNKNOWN') AS error_code, COUNT(*) AS error_count
+    FROM disbursement_error_recons
+    GROUP BY 1
+    ORDER BY error_count DESC, error_code ASC
+    """.strip()
+
+
+def build_bridge_bank_ledger_sql() -> str:
+    return """
+    SELECT
+      debit_credit,
+      COUNT(*) AS tx_count,
+      COALESCE(SUM(transaction_amount), 0)::float AS total_amount
+    FROM accounting_logs
+    GROUP BY 1
+    ORDER BY 1 ASC
+    """.strip()
+
+
+def build_bridge_envelopes_overview_sql(
+    f: BridgeFilters,
+    pbms_programmes: Optional[List[str]] = None,
+) -> Tuple[str, List[Any]]:
+    where, params = build_bridge_envelope_where(f, pbms_programmes)
+    sql = f"""
+    SELECT
+      e.created_at::date::text AS envelope_date,
+      e.benefit_program_mnemonic AS programme,
+      e.benefit_code_mnemonic AS benefit_code,
+      COALESCE(e.number_of_disbursements, 0) AS declared_count,
+      COALESCE(e.total_disbursement_quantity, 0)::float AS declared_amount,
+      COALESCE(ec.funds_available_with_bank, 'PENDING_CHECK') AS funds_available,
+      COALESCE(ec.funds_blocked_with_bank, 'PENDING_CHECK') AS funds_blocked,
+      COALESCE(ec.number_of_disbursements_shipped, 0) AS shipped_count,
+      COALESCE(ec.number_of_disbursements_reconciled, 0) AS reconciled_count,
+      COALESCE(ec.number_of_disbursements_reversed, 0) AS reversed_count
+    FROM disbursement_envelopes e
+    LEFT JOIN envelope_batch_status_for_cash ec ON ec.disbursement_envelope_id = e.id
+    WHERE {where}
+    ORDER BY e.created_at DESC, e.benefit_program_mnemonic ASC
+    """.strip()
+    return sql, params

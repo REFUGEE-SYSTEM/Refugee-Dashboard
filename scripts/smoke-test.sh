@@ -14,6 +14,7 @@ fi
 API_PORT="${API_PORT:-${DASHBOARD_API_PORT:-8480}}"
 REG_PORT="${REG_PORT:-${REGISTRY_DASHBOARD_PORT:-8481}}"
 PBMS_PORT="${PBMS_PORT:-${PBMS_DASHBOARD_PORT:-8482}}"
+BRIDGE_PORT="${BRIDGE_PORT:-${BRIDGE_DASHBOARD_PORT:-8483}}"
 
 FAIL=0
 pass() { printf '[PASS] %s\n' "$1"; }
@@ -21,7 +22,7 @@ fail() { printf '[FAIL] %s\n' "$1" >&2; FAIL=1; }
 
 # 1. Verify ports are bound to 127.0.0.1 only
 ss_out="$(ss -ltn)"
-for p in "$API_PORT" "$REG_PORT" "$PBMS_PORT"; do
+for p in "$API_PORT" "$REG_PORT" "$PBMS_PORT" "$BRIDGE_PORT"; do
   if grep -qE "127\.0\.0\.1:${p}\b" <<<"$ss_out" && ! grep -qE "(0\.0\.0\.0|\*|\[::\]):${p}\b" <<<"$ss_out"; then
     pass "Port ${p} bound to 127.0.0.1 only"
   else
@@ -29,8 +30,8 @@ for p in "$API_PORT" "$REG_PORT" "$PBMS_PORT"; do
   fi
 done
 
-# 2. Verify both UIs and config.json
-for pair in "Registry:${REG_PORT}:registry" "PBMS:${PBMS_PORT}:pbms"; do
+# 2. Verify all three UIs and config.json
+for pair in "Registry:${REG_PORT}:registry" "PBMS:${PBMS_PORT}:pbms" "Bridge:${BRIDGE_PORT}:bridge"; do
   IFS=: read -r name port expected_mode <<< "$pair"
   code="$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:${port}/")"
   [[ "$code" == "200" ]] && pass "${name} UI / -> HTTP 200 (:${port})" || fail "${name} UI / -> HTTP ${code}"
@@ -79,7 +80,8 @@ pii_keys = {
     "given_name", "first_name", "middle_name", "last_name", "record_name",
     "functional_record_id", "internal_record_id", "foundational_id",
     "record_image_document_id", "consent_document_id", "household_phone",
-    "household_address", "beneficiary_id", "registrant_id", "bank_account", "fa_value",
+    "household_address", "beneficiary_id", "disbursement_id", "registrant_id",
+    "bank_account", "bank_account_number", "financial_address", "fa_value",
 }
 
 def check_no_pii(obj, path=""):
@@ -108,7 +110,16 @@ endpoints = [
     "/api/pbms/charts/status-donut",
     "/api/pbms/charts/entitlement-bands",
     "/api/pbms/charts/top-programmes",
+    "/api/pbms/charts/stage-summary",
     "/api/pbms/charts/trend",
+    "/api/bridge/filters",
+    "/api/bridge/kpis",
+    "/api/bridge/charts/funnel",
+    "/api/bridge/charts/payment-stage",
+    "/api/bridge/charts/daily-disbursed",
+    "/api/bridge/charts/recon-errors",
+    "/api/bridge/charts/bank-ledger",
+    "/api/bridge/charts/envelopes-overview",
 ]
 for ep in endpoints:
     with urllib.request.urlopen(f"{base}{ep}", timeout=10) as r:
