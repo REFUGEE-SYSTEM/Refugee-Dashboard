@@ -15,4 +15,11 @@
   - License: `CC0 1.0 Universal` (geoBoundaries gbOpen attribution: `Boundaries: geoBoundaries gbOpen UGA (CC BY 4.0)`).
   - Processing: simplified via pure-Python Douglas-Peucker (`eps=0.008`, 4-decimal rounding) and normalized `properties.name = shapeName` for ECharts.
   - SHA-256: `620d873d2a88dc5a5cdbc23be799ca729fdcd453ea3215f6ccbdd0e232635c59`.
+  - GeoJSON District Aliases (canonical mapping in `queries.GEOJSON_DISTRICT_ALIASES` & `PbmsDashboard.jsx` `nameMap`):
+    - `Kalanga` -> `Kalangala`
+    - `Kitagwenga` -> `Kitagwenda`
+    - `Rubirzi` -> `Rubirizi`
+    - `Madi Okollo` -> `Madi-Okollo`
+    - Ignored non-district feature: `Lake Victoria` (filtered from map registration).
+    - Cities without polygons (e.g. `Arua City`) remain unmapped and appear in the Expand table with a `(no polygon)` note.
   - Inline sidebar silhouette (`ui/src/config/ugandaSilhouette.js`): simplified SVG path derived directly from `ui/public/uganda-districts.geojson` (no extra asset file).

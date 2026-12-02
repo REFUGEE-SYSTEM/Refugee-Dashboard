@@ -44,7 +44,11 @@ function BeneficiariesMap({ districtsData, loading }) {
       .then((gj) => {
         if (cancelled) return;
         if (!echarts.getMap("uganda-districts")) {
-          echarts.registerMap("uganda-districts", gj);
+          const filtered = {
+            ...gj,
+            features: (gj.features || []).filter((f) => f?.properties?.name !== "Lake Victoria"),
+          };
+          echarts.registerMap("uganda-districts", filtered);
         }
         registeredBenUganda = true;
         setGeoReady(true);
@@ -104,6 +108,12 @@ function BeneficiariesMap({ districtsData, loading }) {
           name: "Beneficiaries by district",
           type: "map",
           map: "uganda-districts",
+          nameMap: {
+            Kalanga: "Kalangala",
+            Kitagwenga: "Kitagwenda",
+            Rubirzi: "Rubirizi",
+            "Madi Okollo": "Madi-Okollo",
+          },
           roam: false,
           left: "18%",
           right: "6%",
@@ -531,7 +541,7 @@ export default function PbmsDashboard() {
           ]),
           ...(distData.unmapped || []).map((u) => [
             formatCodeLabel(u.region),
-            `${formatCodeLabel(u.settlement)} (not in GeoJSON)`,
+            `${formatCodeLabel(u.settlement)} (no polygon)`,
             formatCodeLabel(u.settlement),
             fmtCell(u),
           ]),

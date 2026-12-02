@@ -469,6 +469,25 @@ def classify_person_status(entries: List[Dict[str, Any]]) -> str:
     return "REJECTED"
 
 
+GEOJSON_DISTRICT_ALIASES: Dict[str, str] = {
+    "Kalanga": "Kalangala",
+    "Kitagwenga": "Kitagwenda",
+    "Rubirzi": "Rubirizi",
+    "Madi Okollo": "Madi-Okollo",
+}
+GEOJSON_IGNORED_FEATURES = ("Lake Victoria",)
+
+
+def resolve_geojson_district_alias(name: Optional[str]) -> Optional[str]:
+    """Map GeoJSON spelling variants to canonical district names; ignore non-district features."""
+    if not name:
+        return None
+    cleaned = name.strip()
+    if cleaned in GEOJSON_IGNORED_FEATURES:
+        return None
+    return GEOJSON_DISTRICT_ALIASES.get(cleaned, cleaned)
+
+
 def mask_functional_id(func_id: Optional[str]) -> str:
     """Return a masked identifier (e.g. RF-••••5074) with only the last 4 characters."""
     raw = (func_id or "").strip()

@@ -32,6 +32,8 @@ from .queries import (
     build_registry_hh_size_buckets_sql,
     build_registry_kpi_sql,
     classify_person_status,
+    mask_functional_id,
+    resolve_geojson_district_alias,
     suppress_count,
 )
 
@@ -902,6 +904,7 @@ def _load_beneficiary_dataset(settings: Settings) -> Dict[str, Any]:
                 district = map_settlement_to_district(sett_raw) if sett_raw else None
                 if not district and loc_row and loc_row.get("district"):
                     district = map_settlement_to_district(loc_row["district"])
+                district = resolve_geojson_district_alias(district)
                 region = reg_raw or (loc_row["region"].upper() if loc_row and loc_row.get("region") else "NOT_RECORDED")
                 settlement = sett_raw or "NOT_RECORDED"
                 people_map[rid] = {

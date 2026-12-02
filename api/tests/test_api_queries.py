@@ -38,6 +38,8 @@ from app.queries import (
     build_registry_kpi_sql,
     classify_person_status,
     mask_functional_id,
+    resolve_geojson_district_alias,
+    suppress_count,
     suppress_count,
 )
 
@@ -248,6 +250,14 @@ class TestApiQueries(unittest.TestCase):
             ]),
             "APPROVED",
         )
+
+    def test_geojson_district_aliases_and_ignored_lake_victoria(self):
+        self.assertEqual(resolve_geojson_district_alias("Kalanga"), "Kalangala")
+        self.assertEqual(resolve_geojson_district_alias("Kitagwenga"), "Kitagwenda")
+        self.assertEqual(resolve_geojson_district_alias("Rubirzi"), "Rubirizi")
+        self.assertEqual(resolve_geojson_district_alias("Madi Okollo"), "Madi-Okollo")
+        self.assertIsNone(resolve_geojson_district_alias("Lake Victoria"))
+        self.assertIsNone(map_settlement_to_district("ARUA_CITY"))
         self.assertEqual(
             classify_person_status([
                 {"list_pk": 1, "approval_status": "APPROVED", "payment_status": "NOT_PAID", "is_failed": False},
@@ -297,6 +307,14 @@ class TestApiQueries(unittest.TestCase):
             ]),
             "APPROVED",
         )
+
+    def test_geojson_district_aliases_and_ignored_lake_victoria(self):
+        self.assertEqual(resolve_geojson_district_alias("Kalanga"), "Kalangala")
+        self.assertEqual(resolve_geojson_district_alias("Kitagwenga"), "Kitagwenda")
+        self.assertEqual(resolve_geojson_district_alias("Rubirzi"), "Rubirizi")
+        self.assertEqual(resolve_geojson_district_alias("Madi Okollo"), "Madi-Okollo")
+        self.assertIsNone(resolve_geojson_district_alias("Lake Victoria"))
+        self.assertIsNone(map_settlement_to_district("ARUA_CITY"))
 
 
 if __name__ == "__main__":
