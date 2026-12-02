@@ -248,41 +248,41 @@ export default function PbmsDashboard() {
         label: "Beneficiaries",
         value: fmtCell(k.beneficiaries),
         sub: "People on >=1 list",
-        title: "Distinct registered refugees appearing on at least one programme beneficiary list.",
+        title: "Distinct registered refugees appearing on at least one programme list. Equals Received payment + Approved (awaiting payment) + Pending + Rejected / failed.",
         small: isSmallGroup(k.beneficiaries),
-      },
-      {
-        tone: "emerald",
-        label: "Approved",
-        value: fmtCell(k.approved),
-        sub: "Approved list members",
-        title: "Distinct beneficiaries on at least one APPROVED programme list.",
-        small: isSmallGroup(k.approved),
       },
       {
         tone: "olive",
         label: "Received payment",
         value: fmtCell(k.received_payment),
         sub: "Reconciled in Bridge",
-        title: "Distinct beneficiaries with at least one reconciled cash disbursement in G2P Bridge.",
+        title: "Exclusive status (priority 1): beneficiaries with at least one reconciled cash disbursement (amount > 0, no reversal).",
         small: isSmallGroup(k.received_payment),
+      },
+      {
+        tone: "emerald",
+        label: "Approved",
+        value: fmtCell(k.approved),
+        sub: "Awaiting payment",
+        title: "Exclusive status (priority 2): beneficiaries not yet paid whose most recent programme list is approved.",
+        small: isSmallGroup(k.approved),
       },
       {
         tone: "amber",
         label: "Pending",
         value: fmtCell(k.pending),
         sub: "Awaiting approval",
-        title: "Distinct beneficiaries on a PENDING programme list.",
+        title: "Exclusive status (priority 3): beneficiaries not yet paid/approved whose most recent programme list is pending.",
         small: isSmallGroup(k.pending),
       },
       {
         tone: "rose",
-        label: "Rejected",
+        label: "Rejected / failed",
         value: fmtCell(k.rejected),
-        sub: `${rejRate}% rejection rate`,
+        sub: `${rejRate}% of beneficiaries`,
         ringPct: rejRate,
         ringColor: SEMANTIC_COLORS.reversed,
-        title: "Distinct beneficiaries on a REJECTED programme list.",
+        title: "Exclusive status (priority 4): beneficiaries whose most recent list is rejected, eligibility failed, or envelope creation failed.",
         small: isSmallGroup(k.rejected),
       },
       {
@@ -330,7 +330,7 @@ export default function PbmsDashboard() {
   // 2. Status by programme (stacked columns)
   const progStackedOption = useMemo(
     () => ({
-      color: [SEMANTIC_COLORS.entitled, SEMANTIC_COLORS.pending, SEMANTIC_COLORS.failed],
+      color: [SEMANTIC_COLORS.reconciled, SEMANTIC_COLORS.entitled, SEMANTIC_COLORS.pending, SEMANTIC_COLORS.failed],
       tooltip: {
         trigger: "axis",
         formatter: (params) => {
@@ -356,6 +356,7 @@ export default function PbmsDashboard() {
         axisLabel: { fontSize: 11, color: AXIS_TEXT },
       },
       series: [
+        { name: "Received", type: "bar", stack: "status", barMaxWidth: 26, data: progStatusItems.map((p) => p.received?.value ?? 0) },
         { name: "Approved", type: "bar", stack: "status", barMaxWidth: 26, data: progStatusItems.map((p) => p.approved?.value ?? 0) },
         { name: "Pending", type: "bar", stack: "status", barMaxWidth: 26, data: progStatusItems.map((p) => p.pending?.value ?? 0) },
         { name: "Rejected", type: "bar", stack: "status", barMaxWidth: 26, data: progStatusItems.map((p) => p.rejected?.value ?? 0) },
@@ -497,8 +498,9 @@ export default function PbmsDashboard() {
       statusProg: {
         title: "Status by programme",
         option: progStackedOption,
-        columns: ["Programme", "Approved", "Pending", "Rejected", "Total"],
-        rows: progStatusItems.map((p) => [p.programme, fmtCell(p.approved), fmtCell(p.pending), fmtCell(p.rejected), fmtCell(p.total)]),
+        subtitle: "Exclusive status per programme; programme totals can exceed Beneficiaries",
+        columns: ["Programme", "Received", "Approved", "Pending", "Rejected", "Total"],
+        rows: progStatusItems.map((p) => [p.programme, fmtCell(p.received), fmtCell(p.approved), fmtCell(p.pending), fmtCell(p.rejected), fmtCell(p.total)]),
       },
       paid: {
         title: "Paid vs not yet paid",
@@ -538,8 +540,9 @@ export default function PbmsDashboard() {
       },
       failures: {
         title: "Why rejected or failed",
+        subtitle: "List entries (approval rejected, eligibility or envelope failed)",
         option: failureItems.length ? failureOption : null,
-        columns: ["Reason / Status", "Lists"],
+        columns: ["Reason / Status", "List entries"],
         rows: failureItems.length
           ? failureItems.map((f) => [formatCodeLabel(f.reason), fmtCell(f)])
           : [["No rejections or failures", "0"]],
@@ -646,6 +649,7 @@ export default function PbmsDashboard() {
           {/* 2. Status by programme (stacked columns) */}
           <EChartCard
             title="Status by programme"
+            subtitle="Exclusive per programme; can sum > Beneficiaries"
             loading={loading}
             isEmpty={!progStatusItems.length}
             option={progStackedOption}
@@ -751,6 +755,7 @@ export default function PbmsDashboard() {
           {/* 6. Why rejected or failed (thin progress bars) */}
           <EChartCard
             title="Why rejected or failed"
+            subtitle="List entries (rejected / failed)"
             loading={loading}
             isEmpty={!failureItems.length}
             emptyText="No rejections or failures"

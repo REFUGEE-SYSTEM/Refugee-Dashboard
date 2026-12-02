@@ -31,6 +31,7 @@ from .queries import (
     build_registry_grouped_sql,
     build_registry_hh_size_buckets_sql,
     build_registry_kpi_sql,
+    classify_person_status,
     suppress_count,
 )
 
@@ -819,7 +820,8 @@ def _load_beneficiary_dataset(settings: Settings) -> Dict[str, Any]:
             lists = _fetchall(
                 conn,
                 """
-                SELECT bl.beneficiary_list_id, p.program_mnemonic AS programme,
+                SELECT bl.id AS list_pk,
+                       bl.beneficiary_list_id, p.program_mnemonic AS programme,
                        COALESCE(dc.cycle_mnemonic, ec.cycle_name, 'Cycle') AS cycle_name,
                        bl.list_stage,
                        COALESCE(bl.workflow_approval_status, 'PENDING') AS approval_status,
@@ -913,13 +915,20 @@ def _load_beneficiary_dataset(settings: Settings) -> Dict[str, Any]:
             prog = linfo["programme"]
             cyc = linfo["cycle_name"]
             app_st = linfo["approval_status"]
+            is_failed = (
+                app_st == "REJECTED"
+                or linfo.get("eligibility_process_status") == "failed"
+                or linfo.get("envelope_creation_status") == "failed"
+            )
             paid_amt = recon_by_key.get((rid, prog, cyc))
             is_paid = paid_amt is not None
             people_map[rid]["entries"].append(
                 {
+                    "list_pk": int(linfo.get("list_pk") or 0),
                     "programme": prog,
                     "cycle_name": cyc,
                     "approval_status": app_st,
+                    "is_failed": is_failed,
                     "payment_status": "RECEIVED" if is_paid else "NOT_PAID",
                     "amount_ugx": float(paid_amt if is_paid else 0.0),
                 }
@@ -948,20 +957,23 @@ def _filter_people(ds: Dict[str, Any], f: Dict[str, Optional[str]]) -> List[Dict
             continue
         if f["age_group"] and p["age_group"] != f["age_group"]:
             continue
-        matching_entries = []
+        prog_entries = []
         for e in p["entries"]:
             if f["programme"] and e["programme"] != f["programme"]:
                 continue
             if f["cycle_name"] and e["cycle_name"] != f["cycle_name"]:
                 continue
-            if f["approval_status"] and e["approval_status"] != f["approval_status"]:
-                continue
-            if f["payment_status"] and e["payment_status"] != f["payment_status"]:
-                continue
-            matching_entries.append(e)
-        if not matching_entries:
+            prog_entries.append(e)
+        if not prog_entries:
             continue
-        out.append({**p, "matching_entries": matching_entries})
+        current_status = classify_person_status(prog_entries)
+        if f["approval_status"] and current_status != f["approval_status"]:
+            continue
+        if f["payment_status"] == "RECEIVED" and current_status != "RECEIVED":
+            continue
+        if f["payment_status"] == "NOT_PAID" and current_status == "RECEIVED":
+            continue
+        out.append({**p, "current_status": current_status, "matching_entries": prog_entries})
     return out
 
 
@@ -983,7 +995,7 @@ def pbms_beneficiaries_filters(settings: Settings = Depends(get_settings)):
     return {
         "programmes": ds["programmes"],
         "cycles": ds["cycles"],
-        "approval_statuses": ["APPROVED", "PENDING", "REJECTED"],
+        "approval_statuses": ["RECEIVED", "APPROVED", "PENDING", "REJECTED"],
         "payment_statuses": ["RECEIVED", "NOT_PAID"],
         "regions": regions_set,
         "settlements_by_region": sett_by_reg,
@@ -1003,26 +1015,39 @@ def pbms_beneficiaries_summary(
 
     total_reg = ds["total_registered"]
     ben_cnt = len(filtered)
-    app_cnt = sum(1 for p in filtered if any(e["approval_status"] == "APPROVED" for e in p["matching_entries"]))
-    pen_cnt = sum(1 for p in filtered if any(e["approval_status"] == "PENDING" for e in p["matching_entries"]))
-    rej_cnt = sum(1 for p in filtered if any(e["approval_status"] == "REJECTED" for e in p["matching_entries"]))
-    rec_cnt = sum(1 for p in filtered if any(e["payment_status"] == "RECEIVED" for e in p["matching_entries"]))
+    rec_cnt = sum(1 for p in filtered if p["current_status"] == "RECEIVED")
+    app_cnt = sum(1 for p in filtered if p["current_status"] == "APPROVED")
+    pen_cnt = sum(1 for p in filtered if p["current_status"] == "PENDING")
+    rej_cnt = sum(1 for p in filtered if p["current_status"] == "REJECTED")
+    approved_or_paid_cnt = rec_cnt + app_cnt
     not_paid_cnt = max(0, ben_cnt - rec_cnt)
 
     rej_rate = round(100.0 * rej_cnt / ben_cnt, 1) if ben_cnt > 0 else 0.0
     cov_pct = round(100.0 * ben_cnt / total_reg, 1) if total_reg > 0 else 0.0
 
-    # Status by programme (all programmes shown even if 0)
+    # Status by programme: exclusive status per programme (a person on 2 programmes counts once in each)
     by_prog = []
     for prog in ds["programmes"]:
         if f["programme"] and prog != f["programme"]:
             continue
-        p_app = sum(1 for p in filtered if any(e["programme"] == prog and e["approval_status"] == "APPROVED" for e in p["matching_entries"]))
-        p_pen = sum(1 for p in filtered if any(e["programme"] == prog and e["approval_status"] == "PENDING" for e in p["matching_entries"]))
-        p_rej = sum(1 for p in filtered if any(e["programme"] == prog and e["approval_status"] == "REJECTED" for e in p["matching_entries"]))
-        p_tot = sum(1 for p in filtered if any(e["programme"] == prog for e in p["matching_entries"]))
+        p_rec = p_app = p_pen = p_rej = 0
+        for p in filtered:
+            pe = [e for e in p["matching_entries"] if e["programme"] == prog]
+            if not pe:
+                continue
+            st = classify_person_status(pe)
+            if st == "RECEIVED":
+                p_rec += 1
+            elif st == "APPROVED":
+                p_app += 1
+            elif st == "PENDING":
+                p_pen += 1
+            else:
+                p_rej += 1
+        p_tot = p_rec + p_app + p_pen + p_rej
         by_prog.append({
             "programme": prog,
+            "received": suppress_count(p_rec, m),
             "approved": suppress_count(p_app, m),
             "pending": suppress_count(p_pen, m),
             "rejected": suppress_count(p_rej, m),
@@ -1116,7 +1141,7 @@ def pbms_beneficiaries_summary(
         "journey": [
             {"stage": "Registered refugees", **suppress_count(total_reg, m)},
             {"stage": "On a programme list", **suppress_count(ben_cnt, m)},
-            {"stage": "Approved", **suppress_count(app_cnt, m)},
+            {"stage": "Approved or paid", **suppress_count(approved_or_paid_cnt, m)},
             {"stage": "Received payment", **suppress_count(rec_cnt, m)},
         ],
         "status_by_programme": by_prog,
@@ -1150,9 +1175,9 @@ def pbms_beneficiaries_list(
 
     items = []
     for p in filtered:
-        primary = p["matching_entries"][0]
+        primary = max(p["matching_entries"], key=lambda e: int(e.get("list_pk") or 0))
         total_received = sum(e["amount_ugx"] for e in p["matching_entries"] if e["payment_status"] == "RECEIVED")
-        any_received = any(e["payment_status"] == "RECEIVED" for e in p["matching_entries"])
+        is_rec = p["current_status"] == "RECEIVED"
         row = {
             "masked_id": p["masked_id"],
             "sex": p["sex"],
@@ -1161,8 +1186,8 @@ def pbms_beneficiaries_list(
             "settlement": p["settlement"],
             "programme": primary["programme"],
             "cycle_name": primary["cycle_name"],
-            "approval_status": primary["approval_status"],
-            "payment_status": "RECEIVED" if any_received else "NOT_PAID",
+            "approval_status": p["current_status"],
+            "payment_status": "RECEIVED" if is_rec else "NOT_PAID",
             "amount_received_ugx": total_received,
             "history": p["entries"],
         }

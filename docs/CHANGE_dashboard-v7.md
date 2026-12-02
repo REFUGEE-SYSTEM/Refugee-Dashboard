@@ -15,15 +15,20 @@ Branch: `feature/dashboard-v7` (branched from `feature/dashboard-v6` at `4edaf40
 
 ## 2. Stage E Data, Definitions & Read-Only Privileges
 
-### Definitions & Units
-| Term | Unit | Exact Source & Rule | Live Value |
-|---|---|---|---|
-| **Beneficiary** | Distinct person | Registered refugee (`g2p_register_refugees.internal_record_id`) appearing in at least one `bgtaskdb.beneficiary_list_details.registrant_details[].registrant_id` | **66** (of 101 registered, **65.3%** coverage) |
-| **Approved** | Distinct person / List | Person on at least one `g2p_beneficiary_list` with `workflow_approval_status = 'APPROVED'` (list-level panel `"Approval & List Stage"` had `20` APPROVED / `2` PENDING / `2` REJECTED lists) | **66** people (**20** lists) |
-| **Pending** | Distinct person / List | Person on at least one list with `workflow_approval_status = 'PENDING'` | **20** people (**2** lists) |
-| **Rejected** | Distinct person / List | Person on at least one list with `workflow_approval_status = 'REJECTED'` | **0** people (**2** lists with 0 registrants) |
-| **Received payment** | Distinct person | Exact person-level link: `g2p_register_refugees.internal_record_id = bgtaskdb.beneficiary_list_details.registrant_details[].registrant_id = g2pbridgedb.disbursements.beneficiary_id` where `g2pbridgedb.disbursement_recons` exists with `reversal_found = false` | **23** people |
-| **Rejected / failed** | List entries | `workflow_approval_status = 'REJECTED'` (`2`), `eligibility_process_status = 'failed'` (`2`), `envelope_creation_status = 'failed'` (`1`) | **5** list failures |
+### Definitions & Units (Exclusive Person-Level Status)
+Each beneficiary receives **exactly one** current status by priority:
+`Received payment` (`amount > 0`, no reversal) > `Approved` (most recent list is approved, awaiting payment) > `Pending` (most recent list is pending) > `Rejected / failed` (most recent list is rejected, eligibility failed, or envelope creation failed).
+Therefore `Received payment + Approved + Pending + Rejected / failed == Beneficiaries` under every filter combination.
+
+| Term | Unit | Exact Source & Rule |
+|---|---|---|
+| **Beneficiary** | Distinct person | Registered refugee (`g2p_register_refugees.internal_record_id`) appearing in at least one `bgtaskdb.beneficiary_list_details.registrant_details[].registrant_id` |
+| **Received payment** | Distinct person | Priority 1: at least one reconciled disbursement in `g2pbridgedb` with `reversal_found = false` and `disbursement_quantity > 0` |
+| **Approved (awaiting payment)** | Distinct person | Priority 2: not yet paid, most recent list (`bl.id` max) has `workflow_approval_status = 'APPROVED'` and no failure |
+| **Pending** | Distinct person | Priority 3: not yet paid/approved, most recent list has `workflow_approval_status = 'PENDING'` and no failure |
+| **Rejected / failed** | Distinct person | Priority 4: most recent list has `workflow_approval_status = 'REJECTED'`, `eligibility_process_status = 'failed'`, or `envelope_creation_status = 'failed'` |
+| **Why rejected or failed** | List entries | `workflow_approval_status = 'REJECTED'` (`2`), `eligibility_process_status = 'failed'` (`2`), `envelope_creation_status = 'failed'` (`1`) = **5** list entries |
+| **Beneficiary journey (funnel)** | Distinct people | `Registered refugees` >= `On a programme list` >= `Approved or paid` (`Received + Approved`) >= `Received payment` |
 
 ### Real Cross-Database Link Key
 - `g2p_register_refugees.internal_record_id` (UUID) === `bgtaskdb.beneficiary_list_details.registrant_details[].registrant_id` === `g2pbridgedb.disbursements.beneficiary_id`.

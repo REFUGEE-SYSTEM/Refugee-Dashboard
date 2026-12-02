@@ -36,6 +36,7 @@ from app.queries import (
     build_registry_grouped_sql,
     build_registry_hh_size_buckets_sql,
     build_registry_kpi_sql,
+    classify_person_status,
     mask_functional_id,
     suppress_count,
 )
@@ -229,6 +230,56 @@ class TestApiQueries(unittest.TestCase):
             "cycle_name",
         }
         self.assertTrue(allowed_row_keys.isdisjoint(FORBIDDEN_PII_KEYS))
+
+    def test_exclusive_person_status_priority_and_funnel_monotonic(self):
+        # Priority 1: Received beats older/newer Pending or Rejected
+        self.assertEqual(
+            classify_person_status([
+                {"list_pk": 1, "approval_status": "APPROVED", "payment_status": "RECEIVED", "is_failed": False},
+                {"list_pk": 5, "approval_status": "PENDING", "payment_status": "NOT_PAID", "is_failed": False},
+            ]),
+            "RECEIVED",
+        )
+        # Priority 2 vs 3: Most recent list determines Approved vs Pending
+        self.assertEqual(
+            classify_person_status([
+                {"list_pk": 1, "approval_status": "PENDING", "payment_status": "NOT_PAID", "is_failed": False},
+                {"list_pk": 2, "approval_status": "APPROVED", "payment_status": "NOT_PAID", "is_failed": False},
+            ]),
+            "APPROVED",
+        )
+        self.assertEqual(
+            classify_person_status([
+                {"list_pk": 1, "approval_status": "APPROVED", "payment_status": "NOT_PAID", "is_failed": False},
+                {"list_pk": 2, "approval_status": "PENDING", "payment_status": "NOT_PAID", "is_failed": False},
+            ]),
+            "PENDING",
+        )
+        # Priority 4: Most recent list failed (eligibility/envelope/rejected)
+        self.assertEqual(
+            classify_person_status([
+                {"list_pk": 1, "approval_status": "APPROVED", "payment_status": "NOT_PAID", "is_failed": False},
+                {"list_pk": 2, "approval_status": "APPROVED", "payment_status": "NOT_PAID", "is_failed": True},
+            ]),
+            "REJECTED",
+        )
+
+        # Exclusive KPIs sum exactly to Beneficiaries and funnel narrows monotonically
+        people_entries = [
+            [{"list_pk": 1, "approval_status": "APPROVED", "payment_status": "RECEIVED", "is_failed": False}],
+            [{"list_pk": 2, "approval_status": "APPROVED", "payment_status": "NOT_PAID", "is_failed": False}],
+            [{"list_pk": 3, "approval_status": "PENDING", "payment_status": "NOT_PAID", "is_failed": False}],
+            [{"list_pk": 4, "approval_status": "REJECTED", "payment_status": "NOT_PAID", "is_failed": True}],
+        ]
+        statuses = [classify_person_status(e) for e in people_entries]
+        counts = {s: statuses.count(s) for s in ("RECEIVED", "APPROVED", "PENDING", "REJECTED")}
+        beneficiaries = len(people_entries)
+        self.assertEqual(sum(counts.values()), beneficiaries)
+        registered = 10
+        approved_or_paid = counts["RECEIVED"] + counts["APPROVED"]
+        self.assertGreaterEqual(registered, beneficiaries)
+        self.assertGreaterEqual(beneficiaries, approved_or_paid)
+        self.assertGreaterEqual(approved_or_paid, counts["RECEIVED"])
 
 
 if __name__ == "__main__":

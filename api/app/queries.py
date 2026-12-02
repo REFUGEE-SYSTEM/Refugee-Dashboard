@@ -446,6 +446,29 @@ def build_bridge_envelopes_overview_sql(
 AGE_GROUP_ORDER = ("0-4", "5-11", "12-17", "18-59", "60+")
 
 
+def classify_person_status(entries: List[Dict[str, Any]]) -> str:
+    """Assign exactly one exclusive person-level status.
+
+    Priority:
+      1. RECEIVED: at least one reconciled disbursement (amount > 0, no reversal).
+      2. APPROVED: most recent list entry is APPROVED and not failed.
+      3. PENDING: most recent list entry is PENDING and not failed.
+      4. REJECTED: most recent list entry is REJECTED, eligibility failed, or envelope creation failed.
+    """
+    if not entries:
+        return "REJECTED"
+    if any(e.get("payment_status") == "RECEIVED" for e in entries):
+        return "RECEIVED"
+    latest = max(entries, key=lambda e: int(e.get("list_pk") or 0))
+    if latest.get("is_failed") or latest.get("approval_status") == "REJECTED":
+        return "REJECTED"
+    if latest.get("approval_status") == "APPROVED":
+        return "APPROVED"
+    if latest.get("approval_status") == "PENDING":
+        return "PENDING"
+    return "REJECTED"
+
+
 def mask_functional_id(func_id: Optional[str]) -> str:
     """Return a masked identifier (e.g. RF-••••5074) with only the last 4 characters."""
     raw = (func_id or "").strip()
