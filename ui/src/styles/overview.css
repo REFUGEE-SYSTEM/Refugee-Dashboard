@@ -4,6 +4,14 @@
   --z-tooltip: 2000;
 }
 
+@media (min-width: 1100px) {
+  html:has(.ov-shell),
+  body:has(.ov-shell) {
+    height: 100%;
+    overflow: hidden;
+  }
+}
+
 .ov-shell {
   display: grid;
   grid-template-columns: 64px minmax(0, 1fr);
@@ -1094,7 +1102,15 @@
 
 /* ---------------- Responsive (< 1100px stacks & scrolls) ---------------- */
 @media (max-width: 1099px) {
-  .ov-shell {
+  @media (min-width: 1100px) {
+  html:has(.ov-shell),
+  body:has(.ov-shell) {
+    height: 100%;
+    overflow: hidden;
+  }
+}
+
+.ov-shell {
     flex-direction: column;
     height: auto;
     min-height: 100vh;
