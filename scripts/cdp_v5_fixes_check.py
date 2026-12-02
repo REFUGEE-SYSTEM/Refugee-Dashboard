@@ -414,27 +414,7 @@ def main():
         }))
         assert w0 == 64 and w_hover == 280 and w_pin1 == 280 and w_unpin_still_over == 64 and w_rehover == 280
 
-        # 2. Tooltips (Bug 2 & Bug 4)
-        print("BUG 2 & 4 TOOLTIPS:")
-        check_tooltip(cdp, "household_bar", """(() => {
-          const c = document.querySelector('[aria-label="Household Composition"] canvas');
-          const r = c.getBoundingClientRect();
-          return { x: r.left + r.width * 0.88, y: r.top + r.height * 0.55 };
-        })()""", "Size 6\\+:")
-        check_tooltip(cdp, "origin_radar", """(() => {
-          const c = document.querySelector('[aria-label="Country of Origin"] canvas');
-          const r = c.getBoundingClientRect();
-          return { x: r.left + r.width * 0.52, y: r.top + r.height * 0.52 };
-        })()""", "Other origins:")
-        check_tooltip(cdp, "map_mukono", """(() => {
-          const box = Array.from(document.querySelectorAll('.ov-map-panel *')).find(e => e.__echarts_inst__);
-          const px = box.__echarts_inst__.convertToPixel({ seriesIndex: 0 }, [32.75, 0.35]);
-          const r = box.getBoundingClientRect();
-          return { x: r.left + px[0], y: r.top + px[1] };
-        })()""", "Mukono: 1")
-        mouse_move(cdp, 600, 200)
-
-        # 3. Viewport checks (rail & pinned) + collisions + DOM clipping + screenshots
+        # 2. Viewport checks (rail & pinned) + collisions + DOM clipping + screenshots
         for (w, h) in [(1848, 930), (1440, 800)]:
             set_viewport(cdp, w, h)
             for state in ["rail", "pinned"]:
@@ -528,6 +508,27 @@ def main():
                 if state == "pinned":
                     cdp.eval("document.querySelector('.ov-pin-btn').click()")
                     time.sleep(0.35)
+
+        # 3. Tooltips (Bug 2 & Bug 4) at 1848x930
+        set_viewport(cdp, 1848, 930)
+        print("BUG 2 & 4 TOOLTIPS:")
+        check_tooltip(cdp, "household_bar", """(() => {
+          const c = document.querySelector('[aria-label="Household Composition"] canvas');
+          const r = c.getBoundingClientRect();
+          return { x: r.left + r.width * 0.88, y: r.top + r.height * 0.55 };
+        })()""", "Size 6\\+:")
+        check_tooltip(cdp, "origin_radar", """(() => {
+          const c = document.querySelector('[aria-label="Country of Origin"] canvas');
+          const r = c.getBoundingClientRect();
+          return { x: r.left + r.width * 0.52, y: r.top + r.height * 0.52 };
+        })()""", "Other origins:")
+        check_tooltip(cdp, "map_mukono", """(() => {
+          const box = Array.from(document.querySelectorAll('.ov-map-panel *')).find(e => e.__echarts_inst__);
+          const px = box.__echarts_inst__.convertToPixel({ seriesIndex: 0 }, [32.75, 0.35]);
+          const r = box.getBoundingClientRect();
+          return { x: r.left + px[0], y: r.top + px[1] };
+        })()""", "Mukono: 1")
+        mouse_move(cdp, 600, 200)
 
         # 4. Sidebar smoothness AFTER
         print("SIDEBAR SMOOTHNESS AFTER:")
