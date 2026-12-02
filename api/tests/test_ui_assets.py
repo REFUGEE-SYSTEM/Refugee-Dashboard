@@ -23,14 +23,24 @@ class TestUiHeaderLogo(unittest.TestCase):
     def test_app_jsx_uses_single_header_flag_and_shared_constants(self):
         with open(os.path.join(ROOT, "ui", "src", "App.jsx"), encoding="utf-8") as f:
             app_jsx = f.read()
-        self.assertIn("HEADER_LOGO", app_jsx)
-        self.assertIn('src="/uganda-flag.png"', app_jsx)
-        self.assertIn('alt="Uganda flag"', app_jsx)
-        self.assertIn('className="header-flag"', app_jsx)
-        self.assertIn('className="topbar-title"', app_jsx)
+        with open(os.path.join(ROOT, "ui", "src", "components", "shared", "DashboardSidebar.jsx"), encoding="utf-8") as f:
+            side_jsx = f.read()
+        self.assertIn('src="/uganda-flag.png"', side_jsx)
         self.assertNotIn("brand-logo", app_jsx)
         self.assertNotIn("brand-badge", app_jsx)
         self.assertNotIn("uganda-flag-ribbon.png", app_jsx)
+        self.assertNotIn("html2canvas", app_jsx)
+
+        with open(os.path.join(ROOT, "ui", "package.json"), encoding="utf-8") as f:
+            pkg = json.load(f)
+        self.assertNotIn("html2canvas", pkg.get("dependencies", {}))
+
+        with open(os.path.join(ROOT, "ui", "src", "components", "PbmsDashboard.jsx"), encoding="utf-8") as f:
+            pbms_jsx = f.read()
+        for removed in ("html2canvas", "Export CSV", "Screenshot", "handleBack"):
+            self.assertNotIn(removed, pbms_jsx)
+        for marker in ('type: "bar"', 'type: "gauge"', 'type: "line"', "showBackground: true", 'stack: "ugx"'):
+            self.assertIn(marker, pbms_jsx)
 
     def test_styles_css_defines_header_flag_and_clean_title(self):
         with open(os.path.join(ROOT, "ui", "src", "styles.css"), encoding="utf-8") as f:

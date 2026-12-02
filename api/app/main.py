@@ -390,7 +390,7 @@ def pbms_kpis(
                 FROM (
                   SELECT e.id, e.total_disbursement_quantity AS total_qty
                   FROM disbursement_envelope e
-                  WHERE {bg_where}
+                  WHERE {bg_where} AND COALESCE(e.benefit_type, 'CASH_DIGITAL') <> 'COMMODITY'
                 ) DISTINCT_ENV
                 LEFT JOIN disbursement_batch db ON db.disbursement_envelope_id = DISTINCT_ENV.id
                 LEFT JOIN LATERAL jsonb_array_elements(db.disbursements::jsonb) AS elem ON true
@@ -399,7 +399,26 @@ def pbms_kpis(
             )
             env_sum_row = _fetchone(
                 conn,
-                f"SELECT COALESCE(SUM(e.total_disbursement_quantity), 0) AS total_fund FROM disbursement_envelope e WHERE {bg_where}",
+                f"""
+                SELECT
+                  COALESCE(SUM(e.total_disbursement_quantity) FILTER (WHERE COALESCE(e.benefit_type, 'CASH_DIGITAL') <> 'COMMODITY'), 0) AS total_fund
+                FROM disbursement_envelope e
+                WHERE {bg_where} AND COALESCE(e.benefit_type, 'CASH_DIGITAL') <> 'COMMODITY'
+                """,
+                bg_params,
+            )
+            commodity_rows = _fetchall(
+                conn,
+                f"""
+                SELECT e.benefit_program_mnemonic AS programme,
+                       COALESCE(NULLIF(e.measurement_unit, ''), 'UNITS') AS unit,
+                       COUNT(DISTINCT e.id) AS cycles,
+                       COALESCE(SUM(e.total_disbursement_quantity), 0) AS quantity
+                FROM disbursement_envelope e
+                WHERE {bg_where} AND COALESCE(e.benefit_type, 'CASH_DIGITAL') <> 'COMMODITY' AND e.benefit_type = 'COMMODITY'
+                GROUP BY 1, 2
+                ORDER BY 1, 2
+                """,
                 bg_params,
             )
 
@@ -433,6 +452,15 @@ def pbms_kpis(
             "total_fund_ugx": {"value": float(env_sum_row.get("total_fund") or 0), "suppressed": False},
             "funds_blocked_ugx": {"value": blocked_fund, "suppressed": False},
             "active_spar_mappings": suppress_count(spar_row.get("active_cnt"), m),
+            "commodity_summary": [
+                {
+                    "programme": r["programme"],
+                    "unit": r["unit"],
+                    "cycles": int(r["cycles"] or 0),
+                    "quantity": float(r["quantity"] or 0),
+                }
+                for r in commodity_rows
+            ],
         }
 
     return cache.get_or_set(key, _load)
@@ -453,14 +481,16 @@ def pbms_cycle_breakdown(f: PbmsFilters = Depends(_pbms_filters), settings: Sett
                 SELECT
                   e.benefit_program_mnemonic AS programme,
                   e.cycle_code_mnemonic AS cycle_name,
+                  COALESCE(e.benefit_type, 'CASH_DIGITAL') AS benefit_type,
+                  COALESCE(NULLIF(e.measurement_unit, ''), 'UGX') AS measurement_unit,
                   e.number_of_beneficiaries AS declared_count,
                   COUNT(*) FILTER (WHERE (elem->>'entitlement')::numeric > 0) AS entitled_count,
                   e.total_disbursement_quantity AS total_fund
                 FROM disbursement_envelope e
                 LEFT JOIN disbursement_batch db ON db.disbursement_envelope_id = e.id
                 LEFT JOIN LATERAL jsonb_array_elements(db.disbursements::jsonb) AS elem ON true
-                WHERE {bg_where}
-                GROUP BY e.id, e.benefit_program_mnemonic, e.cycle_code_mnemonic, e.number_of_beneficiaries, e.total_disbursement_quantity
+                WHERE {bg_where} AND COALESCE(e.benefit_type, 'CASH_DIGITAL') <> 'COMMODITY'
+                GROUP BY e.id, e.benefit_program_mnemonic, e.cycle_code_mnemonic, e.benefit_type, e.measurement_unit, e.number_of_beneficiaries, e.total_disbursement_quantity
                 ORDER BY e.benefit_program_mnemonic, e.cycle_code_mnemonic
                 """,
                 bg_params,
@@ -471,6 +501,8 @@ def pbms_cycle_breakdown(f: PbmsFilters = Depends(_pbms_filters), settings: Sett
                     "label": f"{r['programme']} — {r['cycle_name']}",
                     "programme": r["programme"],
                     "cycle_name": r["cycle_name"],
+                    "benefit_type": r["benefit_type"],
+                    "measurement_unit": r["measurement_unit"],
                     "declared": suppress_count(r["declared_count"], m),
                     "entitled": suppress_count(r["entitled_count"], m),
                     "total_fund": float(r["total_fund"] or 0),
@@ -540,7 +572,7 @@ def pbms_entitlement_bands(f: PbmsFilters = Depends(_pbms_filters), settings: Se
                 FROM disbursement_envelope e
                 JOIN disbursement_batch db ON db.disbursement_envelope_id = e.id
                 CROSS JOIN LATERAL jsonb_array_elements(db.disbursements::jsonb) AS elem
-                WHERE {bg_where}
+                WHERE {bg_where} AND COALESCE(e.benefit_type, 'CASH_DIGITAL') <> 'COMMODITY'
                 GROUP BY 1
                 """,
                 bg_params,
@@ -586,7 +618,9 @@ def pbms_top_programmes(f: PbmsFilters = Depends(_pbms_filters), settings: Setti
                 f"""
                 SELECT e.benefit_program_mnemonic AS programme,
                        COUNT(DISTINCT e.id) AS envelopes,
-                       COALESCE(SUM(e.total_disbursement_quantity), 0) AS total_fund
+                       COALESCE(SUM(e.total_disbursement_quantity) FILTER (WHERE COALESCE(e.benefit_type, 'CASH_DIGITAL') <> 'COMMODITY'), 0) AS total_fund,
+                       COALESCE(SUM(e.total_disbursement_quantity) FILTER (WHERE e.benefit_type = 'COMMODITY'), 0) AS commodity_qty,
+                       MAX(e.measurement_unit) FILTER (WHERE e.benefit_type = 'COMMODITY') AS commodity_unit
                 FROM disbursement_envelope e
                 WHERE {bg_where}
                 GROUP BY 1
@@ -594,11 +628,34 @@ def pbms_top_programmes(f: PbmsFilters = Depends(_pbms_filters), settings: Setti
                 bg_params,
             )
         tot_map = {r["programme"]: r for r in totals}
+        allowed_progs = [p["program_mnemonic"] for p in progs]
+        blocked_map: Dict[str, float] = {}
+        if allowed_progs:
+            br_clauses = ["ec.funds_blocked_with_bank = 'FUNDS_BLOCK_SUCCESS'", "e.benefit_program_mnemonic = ANY(%s)"]
+            br_params: List[Any] = [allowed_progs]
+            if f.cycle_name:
+                br_clauses.append("e.cycle_code_mnemonic = %s")
+                br_params.append(f.cycle_name)
+            with _connect(settings.db_host, settings.bridge_port, settings.bridge_db, settings.ro_user, settings.ro_password) as conn:
+                br_rows = _fetchall(
+                    conn,
+                    f"""
+                    SELECT e.benefit_program_mnemonic AS programme,
+                           COALESCE(SUM(e.total_disbursement_quantity), 0) AS blocked_fund
+                    FROM disbursement_envelopes e
+                    JOIN envelope_batch_status_for_cash ec ON ec.disbursement_envelope_id = e.id
+                    WHERE {' AND '.join(br_clauses)}
+                    GROUP BY 1
+                    """,
+                    br_params,
+                )
+                blocked_map = {r["programme"]: float(r["blocked_fund"] or 0) for r in br_rows}
         items = []
         for p in progs:
             name = p["program_mnemonic"]
             t = tot_map.get(name, {})
             amt = float(t.get("total_fund") or 0)
+            blocked_amt = blocked_map.get(name, 0.0)
             envs = int(t.get("envelopes") or 0)
             note = f"{envs} envelope(s)" if envs > 0 else "No envelopes created yet (pending/failed)"
             items.append(
@@ -607,11 +664,55 @@ def pbms_top_programmes(f: PbmsFilters = Depends(_pbms_filters), settings: Setti
                     "disbursement_cycles": suppress_count(p["disb_cycles"], m),
                     "enrolment_cycles": suppress_count(p["enrol_cycles"], m),
                     "total_fund_ugx": amt,
+                    "blocked_fund_ugx": blocked_amt,
+                    "commodity_qty": float(t.get("commodity_qty") or 0),
+                    "commodity_unit": t.get("commodity_unit") or "",
                     "note": note,
                 }
             )
         items.sort(key=lambda x: (-x["total_fund_ugx"], x["programme"]))
         return {"items": items}
+
+    return cache.get_or_set(key, _load)
+
+
+@app.get("/api/pbms/charts/stage-summary")
+def pbms_stage_summary(f: PbmsFilters = Depends(_pbms_filters), settings: Settings = Depends(get_settings)):
+    cache = _get_cache(settings)
+    key = f"pbms:stage_summary:{f}"
+
+    def _load():
+        m = settings.min_cell_size
+        where, params = build_pbms_list_where(f)
+        with _connect(settings.db_host, settings.pbms_port, settings.pbms_db, settings.ro_user, settings.ro_password) as conn:
+            rows = _fetchall(
+                conn,
+                f"""
+                SELECT
+                  COALESCE(bl.list_stage, 'unknown') AS list_stage,
+                  COALESCE(bl.workflow_approval_status, 'UNKNOWN') AS approval_status,
+                  COUNT(*) AS cnt
+                FROM g2p_beneficiary_list bl
+                JOIN g2p_program_definition p ON p.id = bl.program_id
+                LEFT JOIN g2p_disbursement_cycle dc ON dc.id = bl.disbursement_cycle_id
+                LEFT JOIN g2p_enrollment_cycle ec ON ec.id = bl.enrollment_cycle_id
+                WHERE {where}
+                GROUP BY 1, 2
+                ORDER BY cnt DESC, 1 ASC, 2 ASC
+                """,
+                params,
+            )
+        return {
+            "items": [
+                {
+                    "list_stage": r["list_stage"],
+                    "approval_status": r["approval_status"],
+                    "label": f"{r['list_stage']}:{r['approval_status']}",
+                    **suppress_count(r["cnt"], m),
+                }
+                for r in rows
+            ]
+        }
 
     return cache.get_or_set(key, _load)
 
@@ -631,7 +732,7 @@ def pbms_trend(f: PbmsFilters = Depends(_pbms_filters), settings: Settings = Dep
                   SELECT COALESCE(e.disbursement_schedule_date, CURRENT_DATE)::date AS d,
                          SUM(e.total_disbursement_quantity) AS daily_qty
                   FROM disbursement_envelope e
-                  WHERE {bg_where}
+                  WHERE {bg_where} AND COALESCE(e.benefit_type, 'CASH_DIGITAL') <> 'COMMODITY'
                   GROUP BY 1
                 )
                 SELECT d::text AS date,

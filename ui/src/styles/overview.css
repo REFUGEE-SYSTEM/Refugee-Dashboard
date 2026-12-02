@@ -1138,6 +1138,86 @@
   text-overflow: ellipsis;
 }
 
+/* ---------------- PBMS & Bridge Shared Panel Widgets ---------------- */
+.ov-cycles-list {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 5px;
+  overflow-y: auto;
+}
+
+.ov-cycle-row {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 4px 6px;
+  border-radius: 7px;
+  background: #f8fafc;
+  border: 1px solid var(--border-subtle);
+}
+
+.ov-cycle-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.ov-cycle-name {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ov-cycle-amt {
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.ov-cycle-bar-track {
+  height: 5px;
+  border-radius: 999px;
+  background: #e2e8f0;
+  overflow: hidden;
+}
+
+.ov-cycle-bar-fill {
+  height: 100%;
+  border-radius: 999px;
+}
+
+.ov-cycle-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 10.5px;
+  color: var(--text-muted);
+}
+
+.ov-cycle-chip {
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--blue-50);
+  color: var(--blue-800);
+  border: 1px solid var(--blue-100);
+  font-weight: 600;
+}
+
+.ov-mini-rings-grid {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-around;
+  gap: 8px;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .ov-shell,
   .ov-sidebar,

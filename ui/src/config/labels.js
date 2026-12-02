@@ -44,6 +44,34 @@ export const CODE_LABELS = {
   A_LOT_OF_DIFFICULTY: "A lot of difficulty",
   CANNOT_DO_AT_ALL: "Cannot do at all",
 
+  // PBMS list stages & approval statuses
+  enrollment: "Enrolment",
+  disbursement: "Disbursement",
+  APPROVED: "Approved",
+  PENDING: "Pending",
+  REJECTED: "Rejected",
+  "enrolment:complete": "Enrolment complete",
+  "enrolment:failed": "Enrolment failed",
+  "enrolment:pending": "Enrolment pending",
+  "env:complete / batch:complete": "Envelope & batch complete",
+  "env:failed / batch:not_applicable": "Envelope failed",
+  "env:pending / batch:not_applicable": "Envelope pending",
+  "env:complete / batch:pending": "Batch pending",
+
+  // Bridge payment stages & statuses
+  RECONCILED: "Reconciled",
+  SENT_TO_BANK: "Sent to bank",
+  FA_RESOLVED: "Address resolved",
+  REVERSED: "Reversed",
+  CANCELLED: "Cancelled",
+  UNRESOLVED_OR_PENDING: "Unresolved / pending",
+  FUNDS_AVAILABLE: "Funds available",
+  FUNDS_BLOCK_SUCCESS: "Funds blocked",
+  PENDING_CHECK: "Pending check",
+  NO_ERRORS: "No errors",
+  CREDIT: "Credit",
+  DEBIT: "Debit",
+
   // Generic fallback
   UNKNOWN: "Unknown",
 };
