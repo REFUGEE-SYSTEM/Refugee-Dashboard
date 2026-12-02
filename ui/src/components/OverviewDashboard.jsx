@@ -655,11 +655,11 @@ export default function OverviewDashboard() {
           countryItems.map((i) => `${formatCodeLabel(i.label)}: ${fmtCell(i)}`).join("<br/>"),
       },
       radar: {
-        radius: "42%",
-        center: ["52%", "52%"],
+        radius: "38%",
+        center: ["54%", "52%"],
         axisNameGap: 6,
         splitNumber: 3,
-        axisName: { color: "#173456", fontSize: 10.5, fontWeight: 600 },
+        axisName: { color: "#173456", fontSize: 10, fontWeight: 600 },
         splitLine: { lineStyle: { color: GRID_LINE } },
         splitArea: { areaStyle: { color: ["#FFFFFF", "#F8FAFC"] } },
         indicator: countryItems.map((i) => ({
