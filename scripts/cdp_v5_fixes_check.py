@@ -185,6 +185,7 @@ COLLISION_JS = r"""
       const rects = [];
       for (const item of list) {
         if (!item || item.invisible || item.ignore) continue;
+        if (item.type === 'tspan') continue;
         const txt = item.style && item.style.text;
         if (!txt || !String(txt).trim()) continue;
         if (typeof item.getBoundingRect !== 'function') continue;
@@ -232,10 +233,14 @@ def check_tooltip(cdp, label, pt_js, expected_re):
       const r = tt.getBoundingClientRect();
       const cx = Math.max(0, Math.min(window.innerWidth - 1, r.left + r.width / 2));
       const cy = Math.max(0, Math.min(window.innerHeight - 1, r.top + r.height / 2));
+      const origPE = tt.style.pointerEvents;
+      tt.style.pointerEvents = 'auto';
       const elAt = document.elementFromPoint(cx, cy);
+      tt.style.pointerEvents = origPE;
       return {{
         found: true,
         isBody: tt.parentElement === document.body,
+        pointerEvents: origPE,
         insideViewport: r.left >= 0 && r.top >= 0 && r.right <= window.innerWidth && r.bottom <= window.innerHeight,
         rect: {{ left: Math.round(r.left), top: Math.round(r.top), right: Math.round(r.right), bottom: Math.round(r.bottom) }},
         elAtCenterIsTooltipOrChild: elAt ? (elAt === tt || tt.contains(elAt)) : false,
@@ -244,7 +249,9 @@ def check_tooltip(cdp, label, pt_js, expected_re):
     }})()""")
     assert info["found"], f"Tooltip not found for {label}"
     assert info["isBody"], f"Tooltip parent not body for {label}: {info}"
+    assert info["pointerEvents"] == "none", f"Tooltip pointerEvents not none: {info}"
     assert info["insideViewport"], f"Tooltip outside viewport for {label}: {info}"
+    assert info["elAtCenterIsTooltipOrChild"], f"Tooltip obscured by another element: {info}"
     print(f"  tooltip[{label}]: {json.dumps(info)}")
 
 
@@ -461,13 +468,13 @@ def main():
                 # Expanded panels check (Legal + Map + all 7 screenshots at 1848x930)
                 if state == "rail":
                     panels = [
-                        ("legal", '[aria-label="Legal Status"] .ov-expand-btn'),
-                        ("age", '[aria-label="Age Distribution"] .ov-expand-btn'),
-                        ("insights", '[aria-label="Registry insights"] .ov-expand-btn'),
-                        ("household", '[aria-label="Household Composition"] .ov-expand-btn'),
-                        ("origin", '[aria-label="Country of Origin"] .ov-expand-btn'),
-                        ("gender", '[aria-label="Gender & age"] .ov-expand-btn'),
-                        ("map", '.ov-map-panel .ov-expand-btn'),
+                        ("legal", '[aria-label="Expand Legal Status"]'),
+                        ("age", '[aria-label="Expand Age Distribution"]'),
+                        ("insights", '[aria-label="Expand Registry insights"]'),
+                        ("household", '[aria-label="Expand Household Composition"]'),
+                        ("origin", '[aria-label="Expand Country of Origin"]'),
+                        ("gender", '[aria-label="Expand Gender & age"]'),
+                        ("map", '[aria-label="Expand Refugees by District"]'),
                     ]
                     for pname, sel in panels:
                         cdp.eval(f"document.querySelector({json.dumps(sel)}).click()")

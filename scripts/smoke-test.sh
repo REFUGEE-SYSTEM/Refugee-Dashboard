@@ -11,17 +11,18 @@ if [[ -f .env ]]; then
   set +a
 fi
 
-API_PORT="${DASHBOARD_API_PORT:-8480}"
-REG_PORT="${REGISTRY_DASHBOARD_PORT:-8481}"
-PBMS_PORT="${PBMS_DASHBOARD_PORT:-8482}"
+API_PORT="${API_PORT:-${DASHBOARD_API_PORT:-8480}}"
+REG_PORT="${REG_PORT:-${REGISTRY_DASHBOARD_PORT:-8481}}"
+PBMS_PORT="${PBMS_PORT:-${PBMS_DASHBOARD_PORT:-8482}}"
 
 FAIL=0
 pass() { printf '[PASS] %s\n' "$1"; }
 fail() { printf '[FAIL] %s\n' "$1" >&2; FAIL=1; }
 
 # 1. Verify ports are bound to 127.0.0.1 only
+ss_out="$(ss -ltn)"
 for p in "$API_PORT" "$REG_PORT" "$PBMS_PORT"; do
-  if ss -ltn | grep -qE "127\.0\.0\.1:${p}\b" && ! ss -ltn | grep -qE "(0\.0\.0\.0|\*|\[::\]):${p}\b"; then
+  if grep -qE "127\.0\.0\.1:${p}\b" <<<"$ss_out" && ! grep -qE "(0\.0\.0\.0|\*|\[::\]):${p}\b" <<<"$ss_out"; then
     pass "Port ${p} bound to 127.0.0.1 only"
   else
     fail "Port ${p} is not bound exclusively to 127.0.0.1"
