@@ -341,7 +341,7 @@ def build_bridge_funnel_sql(
       COALESCE(SUM(e.total_disbursement_quantity), 0) AS declared_amount,
       COUNT(DISTINCT CASE WHEN ec.funds_available_with_bank = 'FUNDS_AVAILABLE' THEN e.id END) AS funds_checked_envelopes,
       COUNT(DISTINCT CASE WHEN ec.funds_blocked_with_bank = 'FUNDS_BLOCK_SUCCESS' THEN e.id END) AS funds_blocked_envelopes,
-      COALESCE(SUM(ec.number_of_disbursements_received), 0) AS received_disbursements,
+      COALESCE(SUM(e.number_of_disbursements), 0) AS received_disbursements,
       COALESCE(SUM(ec.number_of_disbursements_shipped), 0) AS shipped_disbursements,
       COALESCE(SUM(ec.number_of_disbursements_reconciled), 0) AS reconciled_disbursements,
       COALESCE(SUM(ec.number_of_disbursements_reversed), 0) AS reversed_disbursements
