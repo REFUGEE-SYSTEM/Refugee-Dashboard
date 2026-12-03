@@ -93,7 +93,7 @@ export default function DashboardShell({
   return (
     <div
       ref={shellRef}
-      className={`ov-shell ${sidebarExpanded ? "is-side-open" : "is-side-rail"}`}
+      className={`ov-shell ov-shell--${config.id} ${sidebarExpanded ? "is-side-open" : "is-side-rail"}`}
     >
       <DashboardSidebar
         brandTitle={config.brandTitle}

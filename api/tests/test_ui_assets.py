@@ -282,7 +282,7 @@ class TestUiHeaderLogo(unittest.TestCase):
             br_jsx = f.read()
         for removed in ("html2canvas", "Export CSV", "Screenshot", "handleBack", "Payment Funnel", "Time to pay", "/api/bridge/charts/funnel", "/api/bridge/charts/time-to-pay", "ov-kpi-note", 'type: "treemap"'):
             self.assertNotIn(removed, br_jsx)
-        for marker in ('coordinateSystem: "polar"', 'type: "line"', 'type: "sunburst"', 'type: "pictorialBar"', 'type: "scatter"', 'type: "gauge"', "infoTooltip"):
+        for marker in ('coordinateSystem: "polar"', 'type: "line"', 'type: "sunburst"', 'type: "pictorialBar"', 'type: "scatter"', 'type: "gauge"', "infoTooltip", "Total Cash disbursed (UGX)"):
             self.assertIn(marker, br_jsx)
         for ptitle in (
             "Payment status",

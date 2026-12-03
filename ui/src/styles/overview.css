@@ -479,6 +479,10 @@
   text-overflow: ellipsis;
 }
 
+.ov-shell--bridge .ov-kpi-label {
+  font-size: 10.5px;
+}
+
 .ov-kpi-mid {
   display: flex;
   align-items: center;

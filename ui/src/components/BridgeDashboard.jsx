@@ -133,10 +133,10 @@ export default function BridgeDashboard() {
       },
       {
         tone: "olive",
-        label: "Total disbursed (UGX)",
+        label: "Total Cash disbursed (UGX)",
         value: fmtUgx(k.total_disbursed_ugx?.value),
         sub: "Declared cash total",
-        title: "Total cash amount declared in UGX.",
+        title: "Total Cash disbursed (UGX) declared in cash envelopes.",
       },
       {
         tone: "rose",
