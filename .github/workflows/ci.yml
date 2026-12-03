@@ -19,7 +19,7 @@ jobs:
         with:
           python-version: "3.12"
       - name: Install API dependencies
-        run: python -m pip install -r api/requirements.txt
+        run: python -m pip install -r api/requirements.txt pillow
       - name: API unit and contract tests
         run: cd api && python -m unittest discover -s tests -v
       - name: API syntax
