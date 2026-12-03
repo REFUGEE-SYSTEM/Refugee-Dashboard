@@ -114,7 +114,6 @@ endpoints = [
     "/api/pbms/charts/trend",
     "/api/pbms/beneficiaries/filters",
     "/api/pbms/beneficiaries/summary",
-    "/api/pbms/beneficiaries/list",
     "/api/bridge/filters",
     "/api/bridge/kpis",
     "/api/bridge/charts/funnel",
@@ -137,13 +136,19 @@ for ep in endpoints:
         check_no_pii(data, ep)
         if ep == "/api/registry/kpis":
             assert "small_count_threshold" in data, "missing small_count_threshold in /api/registry/kpis"
-        if ep == "/api/pbms/beneficiaries/list":
-            assert "RF-DEMO" not in raw_text, "Unmasked RF-DEMO found in /api/pbms/beneficiaries/list"
-            assert not uuid_re.search(raw_text), "UUID found in /api/pbms/beneficiaries/list"
-            for row in data.get("items", []):
-                mid = str(row.get("masked_id") or "")
-                assert mid.startswith("RF-\u2022\u2022\u2022\u2022"), f"Invalid masked_id: {mid}"
+        if ep == "/api/pbms/beneficiaries/summary":
+            for tok in ("172.", "5535", "pbms_reader", "psycopg", "Traceback", "NoneType", "password", "RF-DEMO"):
+                assert tok.lower() not in raw_text.lower(), f"Forbidden token {tok} in {ep}"
+            assert not uuid_re.search(raw_text), f"UUID found in {ep}"
     print(f"[PASS] API {ep} -> HTTP 200 (PII-free JSON)")
+
+for deleted_ep in ("/api/pbms/beneficiaries/list",):
+    try:
+        urllib.request.urlopen(f"{base}{deleted_ep}", timeout=5)
+        raise AssertionError(f"Deleted endpoint {deleted_ep} still returned 200!")
+    except urllib.error.HTTPError as he:
+        assert he.code == 404, f"Expected 404 for {deleted_ep}, got {he.code}"
+        print(f"[PASS] Deleted endpoint {deleted_ep} -> HTTP 404")
 PY
 
 # 4. Verify no password leaks in compose logs

@@ -16,6 +16,7 @@ from app.location_mapping import (
 )
 from app.queries import (
     AGE_GROUP_ORDER,
+    FAILURE_CATEGORY_DESCRIPTIONS,
     FORBIDDEN_PII_KEYS,
     BridgeFilters,
     PbmsFilters,
@@ -36,10 +37,9 @@ from app.queries import (
     build_registry_grouped_sql,
     build_registry_hh_size_buckets_sql,
     build_registry_kpi_sql,
+    classify_list_failure_reason,
     classify_person_status,
-    mask_functional_id,
     resolve_geojson_district_alias,
-    suppress_count,
     suppress_count,
 )
 
@@ -194,13 +194,7 @@ class TestApiQueries(unittest.TestCase):
         self.assertIn("disbursement_error_recons", build_bridge_recon_errors_sql())
         self.assertIn("accounting_logs", build_bridge_bank_ledger_sql())
 
-    def test_beneficiary_masking_age_groups_and_rhino_camp_mapping(self):
-        self.assertEqual(mask_functional_id("RF-2026-00001234"), "RF-\u2022\u2022\u2022\u20221234")
-        self.assertEqual(mask_functional_id("1234"), "\u2022\u2022\u2022\u20221234")
-        self.assertEqual(mask_functional_id("ab"), "RF-\u2022\u2022\u2022\u2022")
-        self.assertEqual(mask_functional_id(""), "RF-\u2022\u2022\u2022\u2022")
-        self.assertNotIn("0000", mask_functional_id("RF-2026-00001234"))
-
+    def test_age_groups_and_rhino_camp_mapping(self):
         today = date(2026, 12, 2)
         self.assertEqual(age_group_from_birth_date(date(2024, 1, 1), today), "0-4")
         self.assertEqual(age_group_from_birth_date(date(2019, 1, 1), today), "5-11")
@@ -215,23 +209,28 @@ class TestApiQueries(unittest.TestCase):
         self.assertIn("RHINO CAMP", madi_keys)
         self.assertIn("MADI OKOLLO", madi_keys)
 
-    def test_beneficiary_list_enabled_setting_and_pii_free_contract(self):
-        self.assertTrue(Settings().beneficiary_list_enabled)
-        self.assertFalse(Settings(beneficiary_list_enabled=False).beneficiary_list_enabled)
-
-        allowed_row_keys = {
-            "masked_id",
-            "programme",
-            "list_status",
-            "payment_status",
-            "amount_ugx",
-            "settlement",
-            "district",
-            "age_group",
-            "gender",
-            "cycle_name",
-        }
-        self.assertTrue(allowed_row_keys.isdisjoint(FORBIDDEN_PII_KEYS))
+    def test_failure_classifier_plain_language_and_no_leaked_secrets(self):
+        self.assertEqual(
+            classify_list_failure_reason("REJECTED", "failed", "psycopg2.OperationalError: password authentication failed for user pbms_reader 172.17.0.1:5535", "not_applicable", None, "not_applicable", None),
+            ["Rejected at approval", "Temporary system connection problem"],
+        )
+        self.assertEqual(
+            classify_list_failure_reason("APPROVED", "complete", None, "failed", "Request url is missing http://pbms", "not_applicable", None),
+            ["Payment envelope could not be created"],
+        )
+        self.assertEqual(
+            classify_list_failure_reason("APPROVED", "failed", "'NoneType' object has no attribute 'get'", "pending", None, "not_applicable", None),
+            ["Eligibility check could not be completed"],
+        )
+        self.assertEqual(
+            classify_list_failure_reason("APPROVED", "complete", None, "complete", None, "failed", "Traceback (most recent call last)"),
+            ["Other issue (technical)"],
+        )
+        forbidden = ("172.", "5535", "pbms_reader", "psycopg", "Traceback", "NoneType", "http://", "password")
+        for cat, desc in FAILURE_CATEGORY_DESCRIPTIONS.items():
+            for tok in forbidden:
+                self.assertNotIn(tok.lower(), cat.lower())
+                self.assertNotIn(tok.lower(), desc.lower())
 
     def test_exclusive_person_status_priority_and_funnel_monotonic(self):
         # Priority 1: Received beats older/newer Pending or Rejected

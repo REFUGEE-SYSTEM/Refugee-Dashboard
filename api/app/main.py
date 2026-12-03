@@ -10,11 +10,11 @@ from .config import Settings, get_settings
 from .location_mapping import map_settlement_to_district, normalize_key
 from .queries import (
     AGE_GROUP_ORDER,
+    FAILURE_CATEGORY_DESCRIPTIONS,
     BridgeFilters,
     PbmsFilters,
     RegistryFilters,
     age_group_from_birth_date,
-    mask_functional_id,
     build_bgtask_where,
     build_bridge_bank_ledger_sql,
     build_bridge_daily_disbursed_sql,
@@ -31,8 +31,8 @@ from .queries import (
     build_registry_grouped_sql,
     build_registry_hh_size_buckets_sql,
     build_registry_kpi_sql,
+    classify_list_failure_reason,
     classify_person_status,
-    mask_functional_id,
     resolve_geojson_district_alias,
     suppress_count,
 )
@@ -855,6 +855,20 @@ def _load_beneficiary_dataset(settings: Settings) -> Dict[str, Any]:
                 CROSS JOIN LATERAL jsonb_array_elements(bld.registrant_details::jsonb) AS elem
                 """,
             )
+            bg_inkind = _fetchall(
+                conn,
+                """
+                SELECT e.benefit_program_mnemonic AS programme,
+                       e.cycle_code_mnemonic AS cycle_name,
+                       COALESCE(NULLIF(e.measurement_unit, ''), 'UNITS') AS unit,
+                       COALESCE(SUM(e.number_of_beneficiaries), 0)::int AS beneficiaries,
+                       COALESCE(SUM(e.total_disbursement_quantity), 0)::float AS entitled_qty
+                FROM disbursement_envelope e
+                WHERE COALESCE(e.benefit_type, 'CASH_DIGITAL') <> 'CASH_DIGITAL'
+                GROUP BY 1, 2, 3
+                ORDER BY 1, 2, 3
+                """,
+            )
 
         with _connect(settings.db_host, settings.bridge_port, settings.bridge_db, settings.ro_user, settings.ro_password) as conn:
             recons = _fetchall(
@@ -871,6 +885,25 @@ def _load_beneficiary_dataset(settings: Settings) -> Dict[str, Any]:
                   AND COALESCE(d.disbursement_quantity, 0) > 0
                   AND COALESCE(e.benefit_type, 'CASH_DIGITAL') <> 'COMMODITY'
                   AND LEFT(e.id, 10) <> 'smoke-env-'
+                """,
+            )
+            br_inkind = _fetchall(
+                conn,
+                """
+                SELECT e.benefit_program_mnemonic AS programme,
+                       e.cycle_code_mnemonic AS cycle_name,
+                       COALESCE(NULLIF(e.benefit_code_mnemonic, ''), e.benefit_program_mnemonic) AS item_name,
+                       COALESCE(NULLIF(e.measurement_unit, ''), 'UNITS') AS unit,
+                       COALESCE(SUM(e.number_of_disbursements), 0)::int AS env_beneficiaries,
+                       COALESCE(SUM(e.total_disbursement_quantity), 0)::float AS entitled_qty,
+                       COALESCE(SUM(CASE WHEN r.disbursement_id IS NOT NULL AND COALESCE(r.reversal_found, false) = false THEN d.disbursement_quantity ELSE 0 END), 0)::float AS delivered_qty
+                FROM disbursement_envelopes e
+                LEFT JOIN disbursements d ON d.disbursement_envelope_id = e.id
+                LEFT JOIN disbursement_recons r ON r.disbursement_id = d.id
+                WHERE COALESCE(e.benefit_type, 'CASH_DIGITAL') <> 'CASH_DIGITAL'
+                  AND LEFT(e.id, 10) <> 'smoke-env-'
+                GROUP BY 1, 2, 3, 4
+                ORDER BY 1, 2, 3, 4
                 """,
             )
 
@@ -908,7 +941,6 @@ def _load_beneficiary_dataset(settings: Settings) -> Dict[str, Any]:
                 region = reg_raw or (loc_row["region"].upper() if loc_row and loc_row.get("region") else "NOT_RECORDED")
                 settlement = sett_raw or "NOT_RECORDED"
                 people_map[rid] = {
-                    "masked_id": mask_functional_id(reg.get("functional_record_id") or rid),
                     "sex": (reg.get("gender") or "UNKNOWN").upper(),
                     "age_group": age_group_from_birth_date(reg.get("birth_date")),
                     "region": region,
@@ -944,6 +976,8 @@ def _load_beneficiary_dataset(settings: Settings) -> Dict[str, Any]:
             "cycles": cycles,
             "lists": lists,
             "loc_rows": loc_rows,
+            "bg_inkind": bg_inkind,
+            "br_inkind": br_inkind,
             "people": list(people_map.values()),
         }
 
@@ -1069,17 +1103,35 @@ def pbms_beneficiaries_summary(
             "male": suppress_count(mal, m),
         })
 
-    # District choropleth + unmapped + not recorded
+    # District choropleth + unmapped + not recorded (with status breakdown)
     dist_agg: Dict[str, Dict[str, Any]] = {}
     unmapped_agg: Dict[str, Dict[str, Any]] = {}
     not_recorded_cnt = 0
     for p in filtered:
+        st_key = {
+            "RECEIVED": "received",
+            "APPROVED": "approved",
+            "PENDING": "pending",
+        }.get(p["current_status"], "rejected")
         if p["settlement"] == "NOT_RECORDED":
             not_recorded_cnt += 1
         elif p["district"]:
             d = p["district"]
-            entry = dist_agg.setdefault(d, {"district": d, "region": p["region"], "settlements": set(), "cnt": 0})
+            entry = dist_agg.setdefault(
+                d,
+                {
+                    "district": d,
+                    "region": p["region"],
+                    "settlements": set(),
+                    "cnt": 0,
+                    "received": 0,
+                    "approved": 0,
+                    "pending": 0,
+                    "rejected": 0,
+                },
+            )
             entry["cnt"] += 1
+            entry[st_key] += 1
             entry["settlements"].add(p["settlement"])
         else:
             s = p["settlement"]
@@ -1091,6 +1143,10 @@ def pbms_beneficiaries_summary(
             "district": v["district"],
             "region": v["region"],
             "settlements": sorted(v["settlements"]),
+            "received": suppress_count(v["received"], m),
+            "approved": suppress_count(v["approved"], m),
+            "pending": suppress_count(v["pending"], m),
+            "rejected": suppress_count(v["rejected"], m),
             **suppress_count(v["cnt"], m),
         }
         for v in sorted(dist_agg.values(), key=lambda x: (-x["cnt"], x["district"]))
@@ -1105,32 +1161,93 @@ def pbms_beneficiaries_summary(
     ]
     matched_cnt = sum(v["cnt"] for v in dist_agg.values())
 
-    # Why rejected or failed (from PBMS lists)
+    # Why rejected or failed (plain-language categories only; never raw error text)
     reasons_map: Dict[str, int] = {}
     for l in ds["lists"]:
         if f["programme"] and l["programme"] != f["programme"]:
             continue
         if f["cycle_name"] and l["cycle_name"] != f["cycle_name"]:
             continue
-        if l["approval_status"] == "REJECTED":
-            reasons_map["APPROVAL_REJECTED"] = reasons_map.get("APPROVAL_REJECTED", 0) + 1
-        if l.get("eligibility_process_status") == "failed":
-            r = l.get("eligibility_latest_error_code") or "ELIGIBILITY_FAILED"
-            reasons_map[r] = reasons_map.get(r, 0) + 1
-        if l.get("envelope_creation_status") == "failed":
-            r = l.get("envelope_creation_latest_error_code") or "ENVELOPE_FAILED"
-            reasons_map[r] = reasons_map.get(r, 0) + 1
-        if l.get("disbursement_batch_creation_status") == "failed":
-            r = l.get("dbc_latest_error_code") or "BATCH_FAILED"
-            reasons_map[r] = reasons_map.get(r, 0) + 1
+        for cat in classify_list_failure_reason(
+            l.get("approval_status"),
+            l.get("eligibility_process_status"),
+            l.get("eligibility_latest_error_code"),
+            l.get("envelope_creation_status"),
+            l.get("envelope_creation_latest_error_code"),
+            l.get("disbursement_batch_creation_status"),
+            l.get("dbc_latest_error_code"),
+        ):
+            reasons_map[cat] = reasons_map.get(cat, 0) + 1
 
     failure_reasons = [
-        {"reason": k, **suppress_count(v, m)}
+        {
+            "reason": k,
+            "what_it_means": FAILURE_CATEGORY_DESCRIPTIONS.get(k, FAILURE_CATEGORY_DESCRIPTIONS["Other issue (technical)"]),
+            **suppress_count(v, m),
+        }
         for k, v in sorted(reasons_map.items(), key=lambda x: (-x[1], x[0]))
     ]
 
+    # In-kind distribution (never mix units or UGX)
+    br_map = {(r["programme"], r["cycle_name"], r["unit"]): r for r in ds.get("br_inkind", [])}
+    inkind_by_cycle = []
+    seen_cycles = set()
+    for bg in ds.get("bg_inkind", []):
+        prog, cyc, unit = bg["programme"], bg["cycle_name"], bg["unit"]
+        if f["programme"] and prog != f["programme"]:
+            continue
+        if f["cycle_name"] and cyc != f["cycle_name"]:
+            continue
+        seen_cycles.add((prog, cyc, unit))
+        br = br_map.get((prog, cyc, unit), {})
+        inkind_by_cycle.append({
+            "programme": prog,
+            "cycle_name": cyc,
+            "item_name": br.get("item_name") or prog,
+            "unit": unit,
+            "entitled_qty": float(bg.get("entitled_qty") or br.get("entitled_qty") or 0.0),
+            "delivered_qty": float(br.get("delivered_qty") or 0.0),
+            "beneficiaries": suppress_count(int(bg.get("beneficiaries") or br.get("env_beneficiaries") or 0), m),
+        })
+    for (prog, cyc, unit), br in br_map.items():
+        if (prog, cyc, unit) in seen_cycles:
+            continue
+        if f["programme"] and prog != f["programme"]:
+            continue
+        if f["cycle_name"] and cyc != f["cycle_name"]:
+            continue
+        inkind_by_cycle.append({
+            "programme": prog,
+            "cycle_name": cyc,
+            "item_name": br.get("item_name") or prog,
+            "unit": unit,
+            "entitled_qty": float(br.get("entitled_qty") or 0.0),
+            "delivered_qty": float(br.get("delivered_qty") or 0.0),
+            "beneficiaries": suppress_count(int(br.get("env_beneficiaries") or 0), m),
+        })
+
+    inkind_item_agg: Dict[tuple, Dict[str, Any]] = {}
+    for row in inkind_by_cycle:
+        key = (row["item_name"], row["unit"])
+        agg = inkind_item_agg.setdefault(
+            key,
+            {"item_name": row["item_name"], "unit": row["unit"], "entitled_qty": 0.0, "delivered_qty": 0.0, "ben_sum": 0},
+        )
+        agg["entitled_qty"] += row["entitled_qty"]
+        agg["delivered_qty"] += row["delivered_qty"]
+        agg["ben_sum"] += int(row["beneficiaries"]["value"] or 0)
+    inkind_items = [
+        {
+            "item_name": v["item_name"],
+            "unit": v["unit"],
+            "entitled_qty": v["entitled_qty"],
+            "delivered_qty": v["delivered_qty"],
+            "beneficiaries": suppress_count(v["ben_sum"], m),
+        }
+        for v in sorted(inkind_item_agg.values(), key=lambda x: (-x["entitled_qty"], x["item_name"]))
+    ]
+
     return {
-        "beneficiary_list_enabled": settings.beneficiary_list_enabled,
         "kpis": {
             "total_registered": suppress_count(total_reg, m),
             "beneficiaries": suppress_count(ben_cnt, m),
@@ -1142,12 +1259,6 @@ def pbms_beneficiaries_summary(
             "coverage_pct": {"value": cov_pct, "suppressed": False},
             "small_count_threshold": m,
         },
-        "journey": [
-            {"stage": "Registered refugees", **suppress_count(total_reg, m)},
-            {"stage": "On a programme list", **suppress_count(ben_cnt, m)},
-            {"stage": "Approved or paid", **suppress_count(approved_or_paid_cnt, m)},
-            {"stage": "Received payment", **suppress_count(rec_cnt, m)},
-        ],
         "status_by_programme": by_prog,
         "paid_vs_unpaid": {
             "received": suppress_count(rec_cnt, m),
@@ -1162,49 +1273,11 @@ def pbms_beneficiaries_summary(
             "unmapped": unmapped_items,
         },
         "failure_reasons": failure_reasons,
+        "in_kind": {
+            "items": inkind_items,
+            "by_cycle": inkind_by_cycle,
+        },
     }
-
-
-@app.get("/api/pbms/beneficiaries/list")
-def pbms_beneficiaries_list(
-    f: Dict[str, Optional[str]] = Depends(_ben_filters),
-    q: Optional[str] = Query(None),
-    settings: Settings = Depends(get_settings),
-):
-    if not settings.beneficiary_list_enabled:
-        raise HTTPException(status_code=404, detail="Beneficiary list is disabled")
-    ds = _load_beneficiary_dataset(settings)
-    filtered = _filter_people(ds, f)
-    q_norm = (q or "").strip().lower()
-
-    items = []
-    for p in filtered:
-        primary = max(p["matching_entries"], key=lambda e: int(e.get("list_pk") or 0))
-        total_received = sum(e["amount_ugx"] for e in p["matching_entries"] if e["payment_status"] == "RECEIVED")
-        is_rec = p["current_status"] == "RECEIVED"
-        row = {
-            "masked_id": p["masked_id"],
-            "sex": p["sex"],
-            "age_group": p["age_group"],
-            "region": p["region"],
-            "settlement": p["settlement"],
-            "programme": primary["programme"],
-            "cycle_name": primary["cycle_name"],
-            "approval_status": p["current_status"],
-            "payment_status": "RECEIVED" if is_rec else "NOT_PAID",
-            "amount_received_ugx": total_received,
-            "history": p["entries"],
-        }
-        if q_norm:
-            hay = " ".join([
-                row["masked_id"], row["settlement"], row["programme"],
-                row["cycle_name"], row["approval_status"], row["payment_status"],
-            ]).lower()
-            if q_norm not in hay:
-                continue
-        items.append(row)
-
-    return {"items": items, "total": len(items)}
 
 
 # ---------------- Dashboard 3: G2P Bridge Payments ----------------

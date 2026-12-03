@@ -1,9 +1,6 @@
-import React, { useEffect, useMemo, useRef, useState } from "react";
-import * as echarts from "echarts";
+import React, { useCallback, useMemo } from "react";
 import { formatCodeLabel } from "../config/labels.js";
-import { withBodyTooltip } from "../utils/tooltipConfig.js";
-
-let registeredUganda = false;
+import UgandaDistrictMapCanvas, { MAP_NO_RECORDS_COLOR } from "./shared/UgandaDistrictMapCanvas.jsx";
 
 export const LEGEND_COUNTS_PANEL = true;
 export const LEGEND_COUNTS_EXPANDED = false;
@@ -18,7 +15,7 @@ export const HIGHLIGHTED_DISTRICTS = [
 ];
 
 export const MAP_OTHER_STEPS = ["#F3E3C3", "#E8CC98", "#DDB570"];
-export const MAP_NO_RECORDS_COLOR = "#EDF4F6";
+export { MAP_NO_RECORDS_COLOR };
 
 export function displayDistrictName(name) {
   if (!name) return "";
@@ -79,62 +76,8 @@ export default function UgandaMapCard({
   hideLegend = false,
   showLegendCounts = LEGEND_COUNTS_PANEL,
 }) {
-  const boxRef = useRef(null);
-  const [geoReady, setGeoReady] = useState(registeredUganda);
-  const [geoError, setGeoError] = useState("");
-
-  useEffect(() => {
-    if (registeredUganda) {
-      setGeoReady(true);
-      return;
-    }
-    let cancelled = false;
-    fetch("/uganda-districts.geojson")
-      .then((r) => {
-        if (!r.ok) throw new Error(`HTTP ${r.status}`);
-        return r.json();
-      })
-      .then((geojson) => {
-        if (cancelled) return;
-        echarts.registerMap("uganda-districts", geojson);
-        registeredUganda = true;
-        setGeoReady(true);
-      })
-      .catch((e) => {
-        if (!cancelled) setGeoError(e.message);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-
-  const items = districtsData?.items || [];
-  const unmapped = districtsData?.unmapped || [];
-  const matchedTotal = districtsData?.matched_count?.value ?? 0;
-  const totalCount = districtsData?.total_count?.value ?? 0;
-  const notMappedCount = Math.max(0, totalCount - matchedTotal);
-
-  const unmappedTooltip = unmapped
-    .map((u) => {
-      const cnt = formatDistrictCount(u);
-      return `${formatCodeLabel(u.label)}: ${cnt}`;
-    })
-    .join(", ");
-
-  const byDistrictLower = useMemo(() => {
-    const map = {};
-    items.forEach((it) => {
-      if (it.district) map[it.district.toLowerCase()] = it;
-    });
-    return map;
-  }, [items]);
-
-  useEffect(() => {
-    if (!geoReady || !boxRef.current || loading) return;
-    const chart = echarts.init(boxRef.current);
-    boxRef.current.__echarts_inst__ = chart;
-
-    const seriesData = [];
+  const seriesData = useMemo(() => {
+    const out = [];
     const seen = new Set();
 
     HIGHLIGHTED_DISTRICTS.forEach((hd) => {
@@ -143,7 +86,7 @@ export default function UgandaMapCard({
       const it = byDistrictLower[key];
       const cnt = it ? (it.suppressed ? 1 : (it.value ?? 0)) : 0;
       const isSelected = Boolean(selectedDistrict && selectedDistrict.toLowerCase() === key);
-      seriesData.push({
+      out.push({
         name: hd.name,
         value: cnt,
         rawText: it ? formatDistrictCount(it) : "0",
@@ -164,7 +107,7 @@ export default function UgandaMapCard({
       const cnt = it.suppressed ? 1 : (it.value ?? 0);
       if (cnt <= 0) return;
       const isSelected = Boolean(selectedDistrict && selectedDistrict.toLowerCase() === key);
-      seriesData.push({
+      out.push({
         name: it.district,
         value: cnt,
         rawText: formatDistrictCount(it),
@@ -177,92 +120,24 @@ export default function UgandaMapCard({
         label: { show: false },
       });
     });
+    return out;
+  }, [byDistrictLower, items, selectedDistrict]);
 
-    const reduceMotion =
-      typeof window !== "undefined" &&
-      typeof window.matchMedia === "function" &&
-      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-
-    chart.setOption({
-      animation: !reduceMotion,
-      animationDuration: reduceMotion ? 0 : 300,
-      tooltip: withBodyTooltip({
-        trigger: "item",
-        formatter: (params) => {
-          const label = displayDistrictName(params.name);
-          const d = params.data;
-          if (!d || d.value === undefined || Number.isNaN(d.value) || d.value === 0) {
-            return `${label}: 0`;
-          }
-          return `${label}: ${d.rawText ?? d.value}`;
-        },
-      }),
-      series: [
-        {
-          name: "Refugees by District",
-          type: "map",
-          map: "uganda-districts",
-          roam: false,
-          layoutCenter: ["50%", "50%"],
-          layoutSize: "96%",
-          selectedMode: "single",
-          emphasis: {
-            label: { show: false },
-            itemStyle: { areaColor: "#fcdc04", borderColor: "#173456", borderWidth: 1.5 },
-          },
-          select: {
-            label: { show: false },
-            itemStyle: { borderColor: "#173456", borderWidth: 2.5 },
-          },
-          itemStyle: {
-            areaColor: MAP_NO_RECORDS_COLOR,
-            borderColor: "#ffffff",
-            borderWidth: 1.5,
-          },
-          data: seriesData,
-        },
-      ],
-    });
-
-    chart.on("click", (params) => {
-      if (params?.name) {
-        onSelectDistrict(params.name);
-      }
-    });
-
-    let rafId = null;
-    const doResize = () => {
-      if (rafId) cancelAnimationFrame(rafId);
-      rafId = requestAnimationFrame(() => {
-        if (!chart.isDisposed()) {
-          chart.resize({ animation: { duration: 0 } });
-        }
-      });
-    };
-    const onResizeObserver = () => {
-      if (typeof window !== "undefined" && window.__ovSidebarAnimating) return;
-      doResize();
-    };
-    const onSidebarSettled = () => {
-      doResize();
-    };
-
-    let ro = null;
-    if (typeof ResizeObserver !== "undefined") {
-      ro = new ResizeObserver(onResizeObserver);
-      ro.observe(boxRef.current);
+  const tooltipFormatter = useCallback((params) => {
+    const label = displayDistrictName(params.name);
+    const d = params.data;
+    if (!d || d.value === undefined || Number.isNaN(d.value) || d.value === 0) {
+      return `${label}: 0`;
     }
-    window.addEventListener("resize", doResize);
-    window.addEventListener("ov:sidebar-settled", onSidebarSettled);
+    return `${label}: ${d.rawText ?? d.value}`;
+  }, []);
 
-    return () => {
-      if (rafId) cancelAnimationFrame(rafId);
-      if (ro) ro.disconnect();
-      window.removeEventListener("resize", doResize);
-      window.removeEventListener("ov:sidebar-settled", onSidebarSettled);
-      chart.dispose();
-    };
-  }, [geoReady, byDistrictLower, items, selectedDistrict, loading, onSelectDistrict]);
+  const handleClick = useCallback(
+    (params) => {
+      if (params?.name) onSelectDistrict(params.name);
+    },
+    [onSelectDistrict]
+  );
 
   return (
     <section className={`ov-card ov-map-panel ${className}`.trim()} aria-label="Uganda Districts Map">
@@ -303,18 +178,19 @@ export default function UgandaMapCard({
         </>
       )}
 
-      {geoError ? (
-        <div className="ov-empty" role="alert">Map boundary load failed: {geoError}</div>
-      ) : loading || !geoReady ? (
-        <div className="ov-empty" role="status">Loading Uganda districts map...</div>
-      ) : (
-        <div className="ov-map-body">
-          <div ref={boxRef} className="ov-map-box" aria-label="Uganda districts choropleth map" />
-          {!hideLegend && (
-            <UgandaMapLegend byDistrictLower={byDistrictLower} showCounts={showLegendCounts} />
-          )}
-        </div>
-      )}
+      <div className="ov-map-body">
+        <UgandaDistrictMapCanvas
+          seriesName="Refugees by District"
+          seriesData={seriesData}
+          tooltipFormatter={tooltipFormatter}
+          onDistrictClick={handleClick}
+          loading={loading}
+          className="ov-map-box"
+        />
+        {!hideLegend && (
+          <UgandaMapLegend byDistrictLower={byDistrictLower} showCounts={showLegendCounts} />
+        )}
+      </div>
     </section>
   );
 }

@@ -21,10 +21,6 @@ class Settings:
     small_count_threshold: int = int(
         os.environ.get("SMALL_COUNT_THRESHOLD", os.environ.get("MIN_CELL_SIZE", "0"))
     )
-    beneficiary_list_enabled: bool = (
-        os.environ.get("BENEFICIARY_LIST_ENABLED", "true").strip().lower()
-        not in ("false", "0", "no")
-    )
 
     @property
     def min_cell_size(self) -> int:

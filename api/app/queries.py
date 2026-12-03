@@ -469,6 +469,51 @@ def classify_person_status(entries: List[Dict[str, Any]]) -> str:
     return "REJECTED"
 
 
+FAILURE_CATEGORY_DESCRIPTIONS: Dict[str, str] = {
+    "Rejected at approval": "A reviewer rejected this beneficiary list during approval.",
+    "Temporary system connection problem": "The registry or database connection was temporarily unavailable.",
+    "Eligibility check could not be completed": "The automated eligibility rule check failed for this list.",
+    "Payment envelope could not be created": "The payment envelope could not be generated for disbursement.",
+    "Other issue (technical)": "An unexpected technical issue prevented list processing.",
+}
+
+_CONN_ERR_TOKENS = ("password", "connection", "psycopg", "operationalerror", "timeout", "could not connect")
+
+
+def classify_list_failure_reason(
+    approval_status: Optional[str],
+    elig_status: Optional[str],
+    elig_err: Optional[str],
+    env_status: Optional[str],
+    env_err: Optional[str],
+    dbc_status: Optional[str],
+    dbc_err: Optional[str],
+) -> List[str]:
+    """Classify a PBMS beneficiary list's failures into plain-language categories (never raw errors)."""
+    cats: List[str] = []
+    if (approval_status or "").upper() == "REJECTED":
+        cats.append("Rejected at approval")
+    if elig_status == "failed":
+        low = (elig_err or "").lower()
+        if any(tok in low for tok in _CONN_ERR_TOKENS):
+            cats.append("Temporary system connection problem")
+        else:
+            cats.append("Eligibility check could not be completed")
+    if env_status == "failed":
+        low = (env_err or "").lower()
+        if any(tok in low for tok in _CONN_ERR_TOKENS):
+            cats.append("Temporary system connection problem")
+        else:
+            cats.append("Payment envelope could not be created")
+    if dbc_status == "failed":
+        low = (dbc_err or "").lower()
+        if any(tok in low for tok in _CONN_ERR_TOKENS):
+            cats.append("Temporary system connection problem")
+        else:
+            cats.append("Other issue (technical)")
+    return cats
+
+
 GEOJSON_DISTRICT_ALIASES: Dict[str, str] = {
     "Kalanga": "Kalangala",
     "Kitagwenga": "Kitagwenda",
@@ -486,16 +531,6 @@ def resolve_geojson_district_alias(name: Optional[str]) -> Optional[str]:
     if cleaned in GEOJSON_IGNORED_FEATURES:
         return None
     return GEOJSON_DISTRICT_ALIASES.get(cleaned, cleaned)
-
-
-def mask_functional_id(func_id: Optional[str]) -> str:
-    """Return a masked identifier (e.g. RF-••••5074) with only the last 4 characters."""
-    raw = (func_id or "").strip()
-    if len(raw) < 4:
-        return "RF-••••"
-    suffix = raw[-4:]
-    prefix = "RF-" if raw.upper().startswith("RF-") else ""
-    return f"{prefix}••••{suffix}"
 
 
 def age_group_from_birth_date(birth_date: Any, today: Any = None) -> str:

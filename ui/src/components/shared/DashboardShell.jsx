@@ -22,6 +22,7 @@ export default function DashboardShell({
   filterControls,
   kpiCards,
   kpiNote = null,
+  panelsGridClass = "",
   panelsContent,
   expandedPanel,
   onCloseExpanded,
@@ -129,7 +130,7 @@ export default function DashboardShell({
 
           {kpiNote}
 
-          <div className="ov-rows-grid">{panelsContent}</div>
+          <div className={`ov-rows-grid ${panelsGridClass}`.trim()}>{panelsContent}</div>
 
           <footer className="ov-footer">
             {config.footerGoal} · Data as of {asOf}

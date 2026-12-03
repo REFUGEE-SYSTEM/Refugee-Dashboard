@@ -39,7 +39,7 @@ class TestUiHeaderLogo(unittest.TestCase):
             pbms_jsx = f.read()
         for removed in ("html2canvas", "Export CSV", "Screenshot", "handleBack"):
             self.assertNotIn(removed, pbms_jsx)
-        for marker in ('type: "funnel"', 'type: "gauge"', 'stack: "status"', 'stack: "pop"', "showBackground: true", "uganda-districts"):
+        for marker in ("UgandaDistrictMapCanvas", 'type: "gauge"', 'stack: "status"', 'stack: "pop"', "showBackground: true", 'type: "scatter"'):
             self.assertIn(marker, pbms_jsx)
 
     def test_styles_css_defines_header_flag_and_clean_title(self):
@@ -259,6 +259,19 @@ class TestUiHeaderLogo(unittest.TestCase):
         for title in ("Refugee Registered Dashboard", "Refugee Beneficiaries Dashboard", "Refugee Payments Dashboard"):
             self.assertIn(title, dash_js)
         self.assertEqual(dash_js.count("Refugee Uganda"), 3)
+
+        with open(os.path.join(ROOT, "ui", "src", "components", "PbmsDashboard.jsx"), encoding="utf-8") as f:
+            pbms_jsx = f.read()
+        with open(os.path.join(ROOT, "ui", "src", "components", "UgandaMapCard.jsx"), encoding="utf-8") as f:
+            reg_map_jsx = f.read()
+        self.assertIn("UgandaDistrictMapCanvas", pbms_jsx)
+        self.assertIn("UgandaDistrictMapCanvas", reg_map_jsx)
+        self.assertNotIn("Beneficiary journey", pbms_jsx)
+        self.assertNotIn("/api/pbms/beneficiaries/list", pbms_jsx)
+        self.assertNotIn('"Sex"', dash_js)
+        self.assertNotIn('"Sex"', pbms_jsx)
+        for ptitle in ("Beneficiaries by district", "Status by programme", "Paid vs not yet paid", "Age & gender profile", "Why rejected or failed", "In-kind distribution"):
+            self.assertIn(ptitle, pbms_jsx)
 
         with open(os.path.join(ROOT, "ui", "src", "components", "BridgeDashboard.jsx"), encoding="utf-8") as f:
             br_jsx = f.read()

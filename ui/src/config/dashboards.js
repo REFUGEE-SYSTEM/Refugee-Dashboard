@@ -29,7 +29,7 @@ export const DASHBOARD_CONFIGS = {
     filtersAriaLabel: "Beneficiary Filters",
     sideCardText: "Uganda Refugee Beneficiaries · More data. Better decisions.",
     footerGoal:
-      "Goal: Aggregates only (masked IDs RF-••••XXXX only when enabled; no names or bank details) · Rhino Camp spans Madi-Okollo and Terego; shown under Madi-Okollo · Fictional demo data",
+      "Goal: Aggregates only (no names, internal/functional IDs, or account numbers) · Rhino Camp spans Madi-Okollo and Terego; shown under Madi-Okollo · Fictional demo data",
     filterDefs: [
       { key: "programme", id: "pb-prog", label: "Programme", metaKey: "programmes" },
       { key: "cycle_name", id: "pb-cyc", label: "Disbursement cycle", metaKey: "cycles" },
@@ -37,7 +37,7 @@ export const DASHBOARD_CONFIGS = {
       { key: "payment_status", id: "pb-pay", label: "Payment status", metaKey: "payment_statuses" },
       { key: "region", id: "pb-reg", label: "Region", metaKey: "regions" },
       { key: "settlement", id: "pb-set", label: "Settlement", metaKey: "settlements" },
-      { key: "gender", id: "pb-sex", label: "Sex", metaKey: "genders" },
+      { key: "gender", id: "pb-sex", label: "Gender", metaKey: "genders" },
       { key: "age_group", id: "pb-age", label: "Age group", metaKey: "age_groups" },
     ],
   },
