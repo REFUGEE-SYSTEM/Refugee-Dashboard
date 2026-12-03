@@ -1,14 +1,14 @@
-import React, { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { DASHBOARD_CONFIGS } from "../config/dashboards.js";
 import { formatCodeLabel } from "../config/labels.js";
-import { AXIS_TEXT, GRID_LINE, PRIMARY_INK, SEMANTIC_COLORS } from "../config/palette.js";
-import { buildQuery, fetchJson, fmtCell, formatTimeHHMM, isSmallGroup } from "../utils/api.js";
-import { INITIAL_FILTERS, SIDEBAR_ACTIONS, createInitialSidebarState, sidebarReducer } from "../utils/sidebarState.js";
+import { AXIS_TEXT, GRID_LINE, PRIMARY_INK, SEMANTIC_COLORS } from "../config/paletteTokens.js";
+import { buildQuery, fetchJson, fmtCell, formatTimeHHMM, isSmallGroup } from "../utils/formatters.js";
+const INITIAL_FILTERS = {};
 import ChartPanel from "./shared/ChartPanel.jsx";
 import DashboardShell from "./shared/DashboardShell.jsx";
-import EChartCard from "./shared/EChartCard.jsx";
+import EChartCard from "./EChartCard.jsx";
 import ExpandBtn from "./shared/ExpandBtn.jsx";
-import SidebarSelect from "./shared/SidebarSelect.jsx";
+import { SidebarSelect } from "./shared/DashboardSidebar.jsx";
 
 function fmtUgx(val) {
   return Number(val || 0).toLocaleString();
@@ -24,7 +24,6 @@ export default function BridgeDashboard() {
   const [asOf, setAsOf] = useState(() => formatTimeHHMM(new Date()));
   const [expandedPanel, setExpandedPanel] = useState(null);
   const lastExpandBtnRef = useRef(null);
-  const [, dispatchSide] = useReducer(sidebarReducer, undefined, () => createInitialSidebarState(false, false));
 
   useEffect(() => {
     fetchJson("/api/bridge/filters")
@@ -164,14 +163,14 @@ export default function BridgeDashboard() {
         trigger: "item",
         formatter: (p) => `<b>${p.name}</b>: <b>${p.value}</b> of ${declaredTot} declared`,
       },
-      polar: { radius: ["26%", "88%"] },
+      polar: { radius: ["34%", "86%"] },
       angleAxis: { max: radialMax, startAngle: 90, show: false },
       radiusAxis: {
         type: "category",
-        data: ["Pending", "Shipped to bank", "Reconciled"],
+        data: ["Pending", "Shipped", "Reconciled"],
         axisLine: { show: false },
         axisTick: { show: false },
-        axisLabel: { fontSize: 10, color: AXIS_TEXT, interval: 0 },
+        axisLabel: { fontSize: 9.5, color: AXIS_TEXT, interval: 0 },
       },
       series: [
         {
@@ -247,7 +246,7 @@ export default function BridgeDashboard() {
           },
           markPoint: dailyPeak
             ? {
-                symbolSize: 38,
+                symbolSize: [54, 42],
                 label: { fontSize: 9.5, color: "#ffffff", formatter: (p) => fmtUgx(p.value) },
                 itemStyle: { color: SEMANTIC_COLORS.entitled },
                 data: [{ name: "Peak", coord: [dailyPeak.day.slice(5), dailyPeak.total_amount], value: dailyPeak.total_amount }],
@@ -449,7 +448,7 @@ export default function BridgeDashboard() {
         subtitle: `Current stage vs cumulative shipped (${fmtCell(k.shipped_to_bank)})`,
         option: stageRadialOption,
         columns: ["Current Stage", "Disbursements", "Amount (UGX)"],
-        rows: stageItems.map((s) => [formatCodeLabel(s.payment_stage), fmtCell(s), fmtUgx(s.total_amount)]),
+        rows: stageItems.map((s) => [formatCodeLabel(s.label || s.payment_stage), fmtCell(s), fmtUgx(s.total_amount)]),
       },
       daily: {
         title: "Disbursed per Day (UGX)",
@@ -512,13 +511,13 @@ export default function BridgeDashboard() {
       onCloseExpanded={() => setExpandedPanel(null)}
       returnFocusRef={lastExpandBtnRef}
       panelsGridClass="ov-pay-grid"
-      filterControls={
+      filterControls={(dispatchSide) => (
         <>
-          <SidebarSelect id="br-prog" label="Programme" value={filters.programme || ""} options={filtersMeta?.programmes || []} onChange={(v) => setFilter("programme", v)} onSelectOpen={() => dispatchSide({ type: SIDEBAR_ACTIONS.SELECT_OPEN })} onSelectClose={() => dispatchSide({ type: SIDEBAR_ACTIONS.SELECT_CLOSE })} />
-          <SidebarSelect id="br-code" label="Benefit code" value={filters.benefit_code || ""} options={filtersMeta?.benefit_codes || []} onChange={(v) => setFilter("benefit_code", v)} onSelectOpen={() => dispatchSide({ type: SIDEBAR_ACTIONS.SELECT_OPEN })} onSelectClose={() => dispatchSide({ type: SIDEBAR_ACTIONS.SELECT_CLOSE })} />
-          <SidebarSelect id="br-stg" label="Payment stage" value={filters.payment_stage || ""} options={filtersMeta?.payment_stages || []} formatOption={formatCodeLabel} onChange={(v) => setFilter("payment_stage", v)} onSelectOpen={() => dispatchSide({ type: SIDEBAR_ACTIONS.SELECT_OPEN })} onSelectClose={() => dispatchSide({ type: SIDEBAR_ACTIONS.SELECT_CLOSE })} />
+          <SidebarSelect id="br-prog" label="Programme" value={filters.programme || ""} options={filtersMeta?.programmes || []} onChange={(v) => setFilter("programme", v)} onSelectOpen={() => dispatchSide({ type: "SELECT_OPEN" })} onSelectClose={() => dispatchSide({ type: "SELECT_CLOSE" })} />
+          <SidebarSelect id="br-code" label="Benefit code" value={filters.benefit_code || ""} options={filtersMeta?.benefit_codes || []} onChange={(v) => setFilter("benefit_code", v)} onSelectOpen={() => dispatchSide({ type: "SELECT_OPEN" })} onSelectClose={() => dispatchSide({ type: "SELECT_CLOSE" })} />
+          <SidebarSelect id="br-stg" label="Payment stage" value={filters.payment_stage || ""} options={filtersMeta?.payment_stages || []} formatOption={formatCodeLabel} onChange={(v) => setFilter("payment_stage", v)} onSelectOpen={() => dispatchSide({ type: "SELECT_OPEN" })} onSelectClose={() => dispatchSide({ type: "SELECT_CLOSE" })} />
         </>
-      }
+      )}
       panelsContent={
         <>
           {/* 1. Payment Stage (concentric radial rings) */}
@@ -537,23 +536,26 @@ export default function BridgeDashboard() {
                   <EChartCard title="" loading={false} isEmpty={false} option={stageRadialOption} />
                 </div>
                 <div className="ov-pill-legend">
-                  {stageItems.map((s) => (
-                    <span className="ov-pill" key={s.payment_stage}>
+                  {stageItems.map((s) => {
+                    const stCode = s.label || s.payment_stage;
+                    return (
+                    <span className="ov-pill" key={stCode}>
                       <span
                         className="ov-pill-dot"
                         style={{
                           backgroundColor:
-                            s.payment_stage === "RECONCILED"
+                            stCode === "RECONCILED"
                               ? SEMANTIC_COLORS.reconciled
-                              : s.payment_stage === "SENT_TO_BANK"
+                              : stCode === "SENT_TO_BANK"
                                 ? SEMANTIC_COLORS.shipped
                                 : SEMANTIC_COLORS.failed,
                         }}
                       />
-                      <span>Current: {formatCodeLabel(s.payment_stage)}</span>
+                      <span>Current: {formatCodeLabel(stCode)}</span>
                       <strong>{fmtCell(s)}</strong>
                     </span>
-                  ))}
+                    );
+                  })}
                 </div>
               </div>
             )}

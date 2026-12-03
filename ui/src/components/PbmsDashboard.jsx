@@ -1,14 +1,14 @@
-import React, { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { DASHBOARD_CONFIGS } from "../config/dashboards.js";
 import { formatCodeLabel } from "../config/labels.js";
-import { AXIS_TEXT, GRID_LINE, PRIMARY_INK, SEMANTIC_COLORS } from "../config/palette.js";
-import { buildQuery, fetchJson, fmtCell, formatTimeHHMM, isSmallGroup } from "../utils/api.js";
-import { INITIAL_FILTERS, SIDEBAR_ACTIONS, createInitialSidebarState, sidebarReducer } from "../utils/sidebarState.js";
+import { AXIS_TEXT, CAT_PALETTE, GRID_LINE, PRIMARY_INK, SEMANTIC_COLORS } from "../config/paletteTokens.js";
+import { buildQuery, fetchJson, fmtCell, formatTimeHHMM, isSmallGroup } from "../utils/formatters.js";
+const INITIAL_FILTERS = {};
 import ChartPanel from "./shared/ChartPanel.jsx";
 import DashboardShell from "./shared/DashboardShell.jsx";
-import EChartCard from "./shared/EChartCard.jsx";
+import EChartCard from "./EChartCard.jsx";
 import ExpandBtn from "./shared/ExpandBtn.jsx";
-import SidebarSelect from "./shared/SidebarSelect.jsx";
+import { SidebarSelect } from "./shared/DashboardSidebar.jsx";
 import UgandaDistrictMapCanvas from "./shared/UgandaDistrictMapCanvas.jsx";
 
 const MAP_SEQ_COLORS = ["#A7F3D0", "#6EE7B7", "#34D399", "#178559", "#065F46"];
@@ -159,7 +159,6 @@ export default function PbmsDashboard() {
   const [expandedPanel, setExpandedPanel] = useState(null);
   const [zoomedDistrict, setZoomedDistrict] = useState("");
   const lastExpandBtnRef = useRef(null);
-  const [, dispatchSide] = useReducer(sidebarReducer, undefined, () => createInitialSidebarState(false, false));
 
   useEffect(() => {
     fetchJson("/api/pbms/beneficiaries/filters")
@@ -392,7 +391,7 @@ export default function PbmsDashboard() {
   const pyramidOption = useMemo(() => {
     const maxSide = Math.max(1, ...pyramidItems.flatMap((r) => [r.female?.value ?? 0, r.male?.value ?? 0]));
     return {
-      color: [SEMANTIC_COLORS.female, SEMANTIC_COLORS.male],
+      color: [CAT_PALETTE[3], CAT_PALETTE[0]],
       tooltip: {
         trigger: "axis",
         axisPointer: { type: "shadow" },
@@ -519,7 +518,8 @@ export default function PbmsDashboard() {
           symbolSize: 10,
           label: {
             show: true,
-            position: "right",
+            position: "top",
+            distance: 6,
             fontSize: 10,
             color: PRIMARY_INK,
             formatter: (p) => {
@@ -638,7 +638,7 @@ export default function PbmsDashboard() {
       onCloseExpanded={() => setExpandedPanel(null)}
       returnFocusRef={lastExpandBtnRef}
       panelsGridClass="ov-ben-grid"
-      filterControls={
+      filterControls={(dispatchSide) => (
         <>
           {config.filterDefs.map((fd) => {
             let opts = [];
@@ -655,13 +655,13 @@ export default function PbmsDashboard() {
                 options={opts}
                 formatOption={needsLabel ? formatCodeLabel : undefined}
                 onChange={(v) => setFilter(fd.key, v)}
-                onSelectOpen={() => dispatchSide({ type: SIDEBAR_ACTIONS.SELECT_OPEN })}
-                onSelectClose={() => dispatchSide({ type: SIDEBAR_ACTIONS.SELECT_CLOSE })}
+                onSelectOpen={() => dispatchSide({ type: "SELECT_OPEN" })}
+                onSelectClose={() => dispatchSide({ type: "SELECT_CLOSE" })}
               />
             );
           })}
         </>
-      }
+      )}
       panelsContent={
         <>
           {/* Row 1 (6 + 3 + 3 cols): Map + Status by programme + Paid vs not yet paid */}

@@ -76,6 +76,27 @@ export default function UgandaMapCard({
   hideLegend = false,
   showLegendCounts = LEGEND_COUNTS_PANEL,
 }) {
+  const items = districtsData?.items || [];
+  const unmapped = districtsData?.unmapped || [];
+  const matchedTotal = districtsData?.matched_count?.value ?? 0;
+  const totalCount = districtsData?.total_count?.value ?? 0;
+  const notMappedCount = Math.max(0, totalCount - matchedTotal);
+
+  const unmappedTooltip = unmapped
+    .map((u) => {
+      const cnt = formatDistrictCount(u);
+      return `${formatCodeLabel(u.label)}: ${cnt}`;
+    })
+    .join(", ");
+
+  const byDistrictLower = useMemo(() => {
+    const map = {};
+    items.forEach((it) => {
+      if (it.district) map[it.district.toLowerCase()] = it;
+    });
+    return map;
+  }, [items]);
+
   const seriesData = useMemo(() => {
     const out = [];
     const seen = new Set();
