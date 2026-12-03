@@ -466,8 +466,11 @@ export default function BridgeDashboard() {
   const mapCovPct = Number(spar.mapping_coverage_pct?.value ?? 0);
   const resSucPct = Number(spar.resolution_success_pct?.value ?? 0);
 
-  const makeSemiGauge = (title, pct, color) => ({
-    tooltip: { trigger: "item", formatter: `${title}: <b>${pct}%</b>` },
+  const makeSemiGauge = (title, pct, color, tooltipNote = "") => ({
+    tooltip: {
+      trigger: "item",
+      formatter: `${title}: <b>${pct}%</b>${tooltipNote ? `<br/><span style="font-size:11px">${tooltipNote}</span>` : ""}`,
+    },
     series: [
       {
         type: "gauge",
@@ -500,7 +503,13 @@ export default function BridgeDashboard() {
     [mapCovPct, payHues]
   );
   const sparResOption = useMemo(
-    () => makeSemiGauge("Resolution success", resSucPct, payHues.sparDetails.resolution),
+    () =>
+      makeSemiGauge(
+        "Resolution success",
+        resSucPct,
+        payHues.sparDetails.resolution,
+        "Resolved in FA table OR already shipped/reconciled"
+      ),
     [resSucPct, payHues]
   );
 
@@ -547,9 +556,11 @@ export default function BridgeDashboard() {
         rows: [
           ...(spar.by_type_status || []).map((r) => [r.address_type, r.status, fmtCell(r)]),
           ...(spar.by_date || []).map((d) => ["Created on", d.day, fmtCell(d)]),
-          ["Resolution (disbursement_resolution_financial_address)", "Resolved address", `${fmtCell(spar.resolved_disbursements)} / ${fmtCell(spar.total_disbursements)}`],
-          ["Resolution (disbursement_resolution_financial_address)", "Failed resolution", fmtCell(spar.failed_resolution_disbursements)],
-          ["Resolution (disbursement_resolution_financial_address)", "Pending resolution", fmtCell(spar.pending_resolution_disbursements)],
+          ["Resolution success (FA resolved OR shipped/reconciled)", "Effective resolved", `${fmtCell(spar.resolved_disbursements)} / ${fmtCell(spar.total_disbursements)} (${resSucPct}%)`],
+          ["Raw FA table (disbursement_resolution_financial_address)", "Resolved FA row", fmtCell(spar.fa_resolved_disbursements)],
+          ["Raw FA table (disbursement_resolution_financial_address)", "Pending FA row (already sent to bank)", fmtCell(spar.shipped_pending_fa_disbursements)],
+          ["Raw FA table (disbursement_resolution_financial_address)", "Failed resolution", fmtCell(spar.failed_resolution_disbursements)],
+          ["Raw FA table (disbursement_resolution_financial_address)", "Pending resolution (total raw)", fmtCell(spar.pending_resolution_disbursements)],
         ],
       },
     };

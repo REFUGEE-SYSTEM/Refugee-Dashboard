@@ -1597,7 +1597,8 @@ def bridge_spar_details(f: BridgeFilters = Depends(_bridge_filters), settings: S
                            OR COALESCE(fa.mobile_number, '') <> ''
                            OR COALESCE(fa.mapper_resolved_fa, '') <> '' THEN 'RESOLVED'
                          ELSE 'FAILED'
-                       END AS res_status
+                       END AS res_status,
+                       (bc.sponsor_bank_dispatch_status = 'PROCESSED' OR r.disbursement_id IS NOT NULL) AS is_shipped_or_reconciled
                 FROM disbursements d
                 JOIN disbursement_envelopes e ON e.id = d.disbursement_envelope_id
                 LEFT JOIN disbursement_batch_control bc ON bc.id = d.disbursement_batch_control_id
@@ -1621,9 +1622,16 @@ def bridge_spar_details(f: BridgeFilters = Depends(_bridge_filters), settings: S
         bridge_ids = {r["rid"] for r in bridge_rows if r.get("rid")}
         mapped_ids = bridge_ids & spar_active_ids
         total_disb = len(bridge_rows)
-        resolved_disb = sum(1 for r in bridge_rows if r.get("res_status") == "RESOLVED")
+        fa_resolved_disb = sum(1 for r in bridge_rows if r.get("res_status") == "RESOLVED")
         failed_res_disb = sum(1 for r in bridge_rows if r.get("res_status") == "FAILED")
         pending_res_disb = sum(1 for r in bridge_rows if r.get("res_status") == "PENDING")
+        # Resolution success = resolved in disbursement_resolution_financial_address OR already shipped/reconciled
+        resolved_disb = sum(
+            1 for r in bridge_rows if r.get("res_status") == "RESOLVED" or bool(r.get("is_shipped_or_reconciled"))
+        )
+        shipped_pending_fa = sum(
+            1 for r in bridge_rows if r.get("res_status") == "PENDING" and bool(r.get("is_shipped_or_reconciled"))
+        )
         unresolved_disb = max(0, total_disb - resolved_disb)
 
         type_status_agg: Dict[tuple, int] = {}
@@ -1646,6 +1654,8 @@ def bridge_spar_details(f: BridgeFilters = Depends(_bridge_filters), settings: S
             "mapping_coverage_pct": {"value": cov_pct, "suppressed": False},
             "total_disbursements": suppress_count(total_disb, m),
             "resolved_disbursements": suppress_count(resolved_disb, m),
+            "fa_resolved_disbursements": suppress_count(fa_resolved_disb, m),
+            "shipped_pending_fa_disbursements": suppress_count(shipped_pending_fa, m),
             "failed_resolution_disbursements": suppress_count(failed_res_disb, m),
             "pending_resolution_disbursements": suppress_count(pending_res_disb, m),
             "unresolved_disbursements": suppress_count(unresolved_disb, m),

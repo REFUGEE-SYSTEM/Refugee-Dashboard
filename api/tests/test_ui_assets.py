@@ -304,6 +304,14 @@ class TestUiHeaderLogo(unittest.TestCase):
         self.assertEqual(len(non_map), len(set(non_map)), f"Duplicate chartType across dashboards: {non_map}")
         self.assertEqual(ct_matches.count("map"), 2)
 
+        self.assertIn("Resolved in FA table OR already shipped/reconciled", br_jsx)
+        self.assertIn("shipped_pending_fa_disbursements", br_jsx)
+
+        with open(os.path.join(ROOT, "api", "app", "main.py"), encoding="utf-8") as f:
+            main_py = f.read()
+        self.assertIn("is_shipped_or_reconciled", main_py)
+        self.assertIn("shipped_pending_fa_disbursements", main_py)
+
         with open(os.path.join(ROOT, "docker-compose.yml"), encoding="utf-8") as f:
             dc_yml = f.read()
         self.assertIn("dashboard-bridge-ui:", dc_yml)
