@@ -8,11 +8,14 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: refugee-dashboard-ci-${{ github.ref }}
-  cancel-in-progress: true
+  # Do not let a push validation cancel the corresponding PR validation.
+  # Only supersede pending/running runs of the same event/ref when safe.
+  group: refugee-dashboard-ci-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: false
 jobs:
   api-and-ui:
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -29,7 +32,8 @@ jobs:
           node-version: 22
       - name: Install UI dependencies
         working-directory: ui
-        run: npm install
+        run: npm install --no-audit --no-fund
+        timeout-minutes: 10
       - name: UI state tests
         working-directory: ui
         run: node --test tests/*.test.mjs
@@ -64,9 +68,10 @@ jobs:
           docker compose ps
           docker compose logs --no-color
           exit 1
-        timeout-minutes: 15
+        timeout-minutes: 20
       - name: Browser E2E - Registry, PBMS and Bridge dashboards
         run: python e2e/live_stack.py
+        timeout-minutes: 10
       - name: Collect live stack logs on failure
         if: failure()
         run: docker compose logs --no-color
