@@ -9,6 +9,7 @@ import DashboardShell from "./shared/DashboardShell.jsx";
 import EChartCard from "./EChartCard.jsx";
 import ExpandBtn from "./shared/ExpandBtn.jsx";
 import { SidebarSelect } from "./shared/DashboardSidebar.jsx";
+import BridgeLedgerLayersCard from "./BridgeLedgerLayersCard.jsx";
 
 function fmtUgx(val) {
   return Number(val || 0).toLocaleString();
@@ -23,6 +24,7 @@ export default function BridgeDashboard() {
   const [data, setData] = useState({});
   const [asOf, setAsOf] = useState(() => formatTimeHHMM(new Date()));
   const [expandedPanel, setExpandedPanel] = useState(null);
+  const [ledgerSide, setLedgerSide] = useState("debits");
   const lastExpandBtnRef = useRef(null);
 
   useEffect(() => {
@@ -42,7 +44,7 @@ export default function BridgeDashboard() {
       paymentStage: `/api/bridge/charts/payment-stage${qs}`,
       daily: `/api/bridge/charts/daily-disbursed${qs}`,
       progCycle: `/api/bridge/charts/programme-cycle${qs}`,
-      ledger: "/api/bridge/charts/bank-ledger",
+      ledger: `/api/bridge/charts/ledger-layers${qs}`,
       byRegion: `/api/bridge/charts/by-region${qs}`,
       spar: `/api/bridge/charts/spar-details${qs}`,
     };
@@ -86,7 +88,9 @@ export default function BridgeDashboard() {
   const stageItems = data.paymentStage?.items || [];
   const dailyItems = data.daily?.items || [];
   const progCycleItems = data.progCycle?.items || [];
-  const ledgerItems = data.ledger?.items || [];
+  const ledgerData = data.ledger || {};
+  const ledgerLayers = ledgerData.layers || [];
+  const ledgerBalance = ledgerData.balance || {};
   const regionItems = data.byRegion?.items || [];
   const spar = data.spar || {};
 
@@ -363,58 +367,14 @@ export default function BridgeDashboard() {
     [progCycleItems, payHues]
   );
 
-  // 4. Bank Ledger (Debits vs Credits) — segmented LED / pyramid columns (Amber / Gold family)
-  const ledgerOption = useMemo(
-    () => ({
-      color: [payHues.bankLedger.credit, payHues.bankLedger.debit],
-      tooltip: {
-        trigger: "axis",
-        formatter: (params) => {
-          const idx = params?.[0]?.dataIndex ?? 0;
-          const it = ledgerItems[idx];
-          if (!it) return "";
-          return `<b>${formatCodeLabel(it.label)}</b><br/>Amount: <b>${fmtUgx(it.total_amount)} UGX</b><br/>Tx count: <b>${fmtCell(it)}</b>`;
-        },
-      },
-      grid: { left: 52, right: 12, top: 20, bottom: 22 },
-      xAxis: {
-        type: "category",
-        data: ledgerItems.map((l) => formatCodeLabel(l.label)),
-        axisLine: { lineStyle: { color: GRID_LINE } },
-        axisLabel: { fontSize: 10.5, color: AXIS_TEXT },
-      },
-      yAxis: {
-        type: "value",
-        splitNumber: 3,
-        splitLine: { lineStyle: { color: GRID_LINE } },
-        axisLabel: { fontSize: 10, color: AXIS_TEXT },
-      },
-      series: [
-        {
-          name: "Amount (UGX)",
-          type: "pictorialBar",
-          symbol: "roundRect",
-          symbolRepeat: true,
-          symbolSize: [34, 6],
-          symbolMargin: 3,
-          barCategoryGap: "36%",
-          label: {
-            show: true,
-            position: "top",
-            fontSize: 10,
-            fontWeight: 700,
-            color: PRIMARY_INK,
-            formatter: (p) => fmtUgx(p.value),
-          },
-          data: ledgerItems.map((l, idx) => ({
-            value: l.total_amount || 0,
-            itemStyle: { color: idx === 0 ? payHues.bankLedger.credit : payHues.bankLedger.debit },
-          })),
-        },
-      ],
-    }),
-    [ledgerItems, payHues]
-  );
+  // 4. Bank Ledger (2.5D layered area chart rendered via BridgeLedgerLayersCard)
+  const ledgerDebTot = Number(ledgerBalance.total_debit ?? 0);
+  const ledgerCredTot = Number(ledgerBalance.total_credit ?? 0);
+  const ledgerDiff = Number(ledgerBalance.diff ?? 0);
+  const ledgerBalanced = ledgerBalance.balanced !== false && ledgerDiff < 0.01;
+  const ledgerBalanceText = ledgerBalanced
+    ? `Debits ${fmtUgx(ledgerDebTot)} = Credits ${fmtUgx(ledgerCredTot)}, balanced`
+    : `Out of balance by ${fmtUgx(ledgerDiff)} UGX`;
 
   // 5. Payments by region & settlement — pill progress bars with value knobs (Emerald Green family)
   const topSettlements = useMemo(() => regionItems.slice(0, 6), [regionItems]);
@@ -537,10 +497,45 @@ export default function BridgeDashboard() {
         rows: progCycleItems.map((r) => [r.programme, r.cycle_name, fmtCell(r.declared), fmtUgx(r.amount_ugx)]),
       },
       ledger: {
-        title: "Bank Ledger (Debits vs Credits)",
-        option: ledgerOption,
-        columns: ["Type", "Transactions", "Amount (UGX)"],
-        rows: ledgerItems.map((l) => [formatCodeLabel(l.label), fmtCell(l), fmtUgx(l.total_amount)]),
+        title: "Bank Ledger",
+        subtitle: `Treasury ledger by envelope (aggregate, cash-only) · ${ledgerBalanceText}`,
+        customBody: (
+          <BridgeLedgerLayersCard
+            ledgerData={ledgerData}
+            side={ledgerSide}
+            loading={loading}
+            className="ov-modal-map-canvas"
+          />
+        ),
+        columns: [
+          "Time Step",
+          ...ledgerLayers.map((l) => l.label),
+          ...(ledgerData.zero_envelopes || []).map((z) => z.label),
+          `Total (${ledgerSide === "credits" ? "Credits" : "Debits"})`,
+        ],
+        rows: [
+          ...(ledgerData.time_steps || []).map((ts, tIdx) => {
+            const sideKey = ledgerSide === "credits" ? "credits" : "debits";
+            const vals = ledgerLayers.map((l) => Number((l[sideKey] || [])[tIdx] || 0));
+            const zeros = (ledgerData.zero_envelopes || []).map(() => 0);
+            const rowTot = vals.reduce((a, b) => a + b, 0);
+            return [ts, ...vals.map(fmtUgx), ...zeros.map(fmtUgx), fmtUgx(rowTot)];
+          }),
+          [
+            "Total",
+            ...ledgerLayers.map((l) =>
+              fmtUgx(ledgerSide === "credits" ? l.total_credit : l.total_debit)
+            ),
+            ...(ledgerData.zero_envelopes || []).map(() => "0"),
+            fmtUgx(ledgerSide === "credits" ? ledgerCredTot : ledgerDebTot),
+          ],
+          [
+            "Balance",
+            ...ledgerLayers.map(() => "—"),
+            ...(ledgerData.zero_envelopes || []).map(() => "—"),
+            ledgerBalanceText,
+          ],
+        ],
       },
       byRegion: {
         title: "Payments by region & settlement",
@@ -565,7 +560,7 @@ export default function BridgeDashboard() {
       },
     };
     return map[expandedPanel] || null;
-  }, [expandedPanel, declaredTot, k.shipped_to_bank, stageRadialOption, paymentStatusRows, dailyOption, dailyItems, sunburstOption, progCycleItems, ledgerOption, ledgerItems, regionOption, regionItems, sparCovOption, spar]);
+  }, [expandedPanel, declaredTot, k.shipped_to_bank, stageRadialOption, paymentStatusRows, dailyOption, dailyItems, sunburstOption, progCycleItems, ledgerData, ledgerLayers, ledgerSide, ledgerDebTot, ledgerCredTot, ledgerBalanceText, loading, regionOption, regionItems, sparCovOption, spar]);
 
   const config = DASHBOARD_CONFIGS.bridge;
 
@@ -661,14 +656,44 @@ export default function BridgeDashboard() {
             )}
           </ChartPanel>
 
-          {/* 4. Bank Ledger (triangle/pyramid pictorialBar) */}
-          <EChartCard
-            title="Bank Ledger (Debits vs Credits)"
-            loading={loading}
-            isEmpty={!ledgerItems.length}
-            option={ledgerOption}
-            headerAction={<ExpandBtn title="Bank Ledger (Debits vs Credits)" onClick={(e) => openPanel("ledger", e)} />}
-          />
+          {/* 4. Bank Ledger (2.5D layered area chart in perspective) */}
+          <ChartPanel
+            title="Bank Ledger"
+            subtitle="Treasury ledger by envelope (aggregate, cash-only)"
+            className="ov-ledger-panel"
+            extraHeader={
+              <div className="ov-ledger-head-controls">
+                <span className={`ov-bal-chip${ledgerBalanced ? "" : " is-warn"}`} title={ledgerBalanceText}>
+                  {ledgerBalanceText}
+                </span>
+                <div className="ov-seg-ctrl" role="group" aria-label="Ledger side">
+                  <button
+                    type="button"
+                    className={`ov-seg-btn${ledgerSide === "debits" ? " is-active" : ""}`}
+                    aria-pressed={ledgerSide === "debits"}
+                    onClick={() => setLedgerSide("debits")}
+                  >
+                    Debits
+                  </button>
+                  <button
+                    type="button"
+                    className={`ov-seg-btn${ledgerSide === "credits" ? " is-active" : ""}`}
+                    aria-pressed={ledgerSide === "credits"}
+                    onClick={() => setLedgerSide("credits")}
+                  >
+                    Credits
+                  </button>
+                </div>
+              </div>
+            }
+            onExpand={(e) => openPanel("ledger", e)}
+          >
+            <BridgeLedgerLayersCard
+              ledgerData={ledgerData}
+              side={ledgerSide}
+              loading={loading}
+            />
+          </ChartPanel>
 
           {/* 5. Payments by region & settlement (pill progress bars with value knobs) */}
           <EChartCard

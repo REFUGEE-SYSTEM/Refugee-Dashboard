@@ -80,7 +80,9 @@ export const PANEL_HUES = {
       shades: ["#6D28D9", "#7C3AED", "#5B21B6", "#8B5CF6", "#4C1D95"],
     },
     bankLedger: {
-      family: "Amber / Gold",
+      family: "Sequential Blue-Teal",
+      ramp: ["#CFE3E8", "#9CC6D1", "#6AA7BB", "#3F86A3", "#25688A", "#143F62"],
+      topEdges: ["#E6F2F5", "#C2DCE3", "#97C5D4", "#6BAAC3", "#4B8CAD", "#2C638F"],
       credit: "#B45309",
       debit: "#78350F",
     },

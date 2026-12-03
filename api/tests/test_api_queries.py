@@ -23,7 +23,9 @@ from app.queries import (
     RegistryFilters,
     age_group_from_birth_date,
     build_bgtask_where,
-    build_bridge_bank_ledger_sql,
+    build_bridge_accounting_logs_sql,
+    build_bridge_ledger_envelopes_sql,
+    build_ledger_layers_payload,
     build_bridge_daily_disbursed_sql,
     build_bridge_disbursement_stages_sql,
     build_bridge_envelope_where,
@@ -192,7 +194,50 @@ class TestApiQueries(unittest.TestCase):
         self.assertEqual(p_all, [])
 
         self.assertIn("disbursement_error_recons", build_bridge_recon_errors_sql())
-        self.assertIn("accounting_logs", build_bridge_bank_ledger_sql())
+        self.assertIn("accounting_logs", build_bridge_accounting_logs_sql())
+        esql, eparams = build_bridge_ledger_envelopes_sql(BridgeFilters(), pbms_progs)
+        self.assertIn("envelope_batch_status_for_cash", esql)
+        self.assertEqual(eparams, [pbms_progs])
+
+    def test_ledger_layers_attribution_merge_ordering_and_pii_free(self):
+        envs = [
+            {"envelope_id": i, "programme": "Cash Prog", "cycle_name": f"Cycle {i}", "block_ref": f"BLK-{i}"}
+            for i in range(1, 9)
+        ]
+        # 7 distinct envelopes with rows (different amounts) + 1 zero-row envelope (8)
+        logs = []
+        for i in range(1, 8):
+            amt = i * 100.0
+            day = f"2026-11-{10 + i:02d}"  # 7 distinct days -> step_unit = "day"
+            logs.append({"blk": f"BLK-{i}", "cust_ref": f"CUST-{i}", "dc": "DEBIT", "amt": amt, "day_ts": day, "hour_ts": f"{day} 09:00"})
+            logs.append({"blk": "OTHER", "cust_ref": f"CUST-{i}", "dc": "CREDIT", "amt": amt, "day_ts": day, "hour_ts": f"{day} 09:00"})
+
+        res = build_ledger_layers_payload(envs, logs, min_cell_size=5)
+        self.assertEqual(res["step_unit"], "day")
+        self.assertEqual(len(res["time_steps"]), 7)
+        self.assertEqual(len(res["layers"]), 6)
+        # Largest at back (index 0 = C7: 700), smallest of top 5 at index 4 = C3: 300, merged layer at index 5
+        self.assertEqual(res["layers"][0]["label"], "C7 · Cash Prog")
+        self.assertEqual(res["layers"][0]["total_debit"], 700.0)
+        self.assertEqual(res["layers"][4]["label"], "C3 · Cash Prog")
+        self.assertEqual(res["layers"][5]["label"], "Other envelopes (2)")
+        self.assertEqual(res["layers"][5]["total_debit"], 300.0)
+        self.assertTrue(res["layers"][0]["tx_debit"]["suppressed"])
+        self.assertEqual(len(res["zero_envelopes"]), 1)
+        self.assertEqual(res["zero_envelopes"][0]["label"], "C8 · Cash Prog")
+        self.assertTrue(res["balance"]["balanced"])
+        self.assertEqual(res["balance"]["total_debit"], 2800.0)
+        # PII-free check: no reference numbers or account numbers in serialized JSON
+        import json
+        blob = json.dumps(res)
+        self.assertNotIn("BLK-", blob)
+        self.assertNotIn("CUST-", blob)
+        for bad in FORBIDDEN_PII_KEYS:
+            self.assertNotIn(bad, blob)
+
+        # Fewer than 6 days -> step_unit = "hour"
+        res_hr = build_ledger_layers_payload(envs[:2], logs[:4], min_cell_size=0)
+        self.assertEqual(res_hr["step_unit"], "hour")
 
     def test_age_groups_and_rhino_camp_mapping(self):
         today = date(2026, 12, 2)

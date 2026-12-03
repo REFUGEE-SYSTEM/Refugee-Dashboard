@@ -406,16 +406,217 @@ def build_bridge_recon_errors_sql() -> str:
     """.strip()
 
 
-def build_bridge_bank_ledger_sql() -> str:
+def _format_cycle_short(cycle_name: str, fallback_idx: int) -> str:
+    import re
+    m = re.search(r"(\d+)\s*$", (cycle_name or "").strip())
+    if m:
+        return f"C{m.group(1)}"
+    return f"C{fallback_idx}"
+
+
+def build_bridge_ledger_envelopes_sql(
+    f: BridgeFilters,
+    pbms_programmes: Optional[List[str]] = None,
+) -> Tuple[str, List[Any]]:
+    where, params = build_bridge_envelope_where(f, pbms_programmes)
+    extra = ""
+    if f.payment_stage:
+        extra = f"""
+        AND EXISTS (
+          SELECT 1
+          FROM disbursements d
+          LEFT JOIN disbursement_batch_control bc ON bc.id = d.disbursement_batch_control_id
+          LEFT JOIN disbursement_resolution_financial_address fa ON fa.disbursement_id = d.id
+          LEFT JOIN disbursement_recons r ON r.disbursement_id = d.id
+          WHERE d.disbursement_envelope_id = e.id AND ({BRIDGE_STAGE_CASE}) = %s
+        )
+        """
+        params.append(f.payment_stage)
+    sql = f"""
+    SELECT
+      e.id AS envelope_id,
+      e.benefit_program_mnemonic AS programme,
+      e.cycle_code_mnemonic AS cycle_name,
+      e.created_at,
+      s.funds_blocked_reference_number AS block_ref
+    FROM disbursement_envelopes e
+    LEFT JOIN envelope_batch_status_for_cash s ON s.disbursement_envelope_id = e.id
+    WHERE {where} {extra}
+    ORDER BY e.created_at ASC, e.id ASC
+    """.strip()
+    return sql, params
+
+
+def build_bridge_accounting_logs_sql() -> str:
     return """
     SELECT
-      debit_credit,
-      COUNT(*) AS tx_count,
-      COALESCE(SUM(transaction_amount), 0)::float AS total_amount
+      corresponding_block_reference_no AS blk,
+      customer_reference_no AS cust_ref,
+      debit_credit::text AS dc,
+      COALESCE(transaction_amount, 0)::float AS amt,
+      DATE_TRUNC('day', created_at)::date::text AS day_ts,
+      TO_CHAR(DATE_TRUNC('hour', created_at), 'YYYY-MM-DD HH24:00') AS hour_ts
     FROM accounting_logs
-    GROUP BY 1
-    ORDER BY 1 ASC
+    ORDER BY created_at ASC, id ASC
     """.strip()
+
+
+def build_ledger_layers_payload(
+    env_rows: List[Dict[str, Any]],
+    log_rows: List[Dict[str, Any]],
+    min_cell_size: int = 0,
+) -> Dict[str, Any]:
+    """Attribute bank ledger debits & credits to cash-only PBMS envelopes and time steps (aggregates only)."""
+    by_block_ref: Dict[str, str] = {}
+    env_meta: Dict[str, Dict[str, Any]] = {}
+    for idx, e in enumerate(env_rows, start=1):
+        eid = str(e["envelope_id"])
+        prog = e.get("programme") or "Programme"
+        cyc = e.get("cycle_name") or ""
+        short_c = _format_cycle_short(cyc, idx)
+        env_meta[eid] = {
+            "label": f"{short_c} · {prog}",
+            "debit_by_day": {},
+            "credit_by_day": {},
+            "debit_by_hour": {},
+            "credit_by_hour": {},
+            "total_debit": 0.0,
+            "total_credit": 0.0,
+            "tx_debit": 0,
+            "tx_credit": 0,
+        }
+        ref = e.get("block_ref")
+        if ref:
+            by_block_ref[ref] = eid
+
+    # Attribute DEBIT rows via block_ref; attribute CREDIT rows via paired DEBIT customer_reference_no
+    cust_to_env: Dict[str, str] = {}
+    attributed_logs: List[Tuple[str, str, float, str, str]] = []
+    for row in log_rows:
+        if (row.get("dc") or "").upper() != "DEBIT":
+            continue
+        eid = by_block_ref.get(row.get("blk") or "")
+        if eid is None:
+            continue
+        if row.get("cust_ref"):
+            cust_to_env[row["cust_ref"]] = eid
+        amt = float(row.get("amt") or 0.0)
+        attributed_logs.append((eid, "DEBIT", amt, row.get("day_ts") or "", row.get("hour_ts") or ""))
+
+    for row in log_rows:
+        if (row.get("dc") or "").upper() != "CREDIT":
+            continue
+        eid = cust_to_env.get(row.get("cust_ref") or "")
+        if eid is None:
+            eid = by_block_ref.get(row.get("blk") or "")
+        if eid is None:
+            continue
+        amt = float(row.get("amt") or 0.0)
+        attributed_logs.append((eid, "CREDIT", amt, row.get("day_ts") or "", row.get("hour_ts") or ""))
+
+    days_set = {d for _, _, _, d, _ in attributed_logs if d}
+    hours_set = {h for _, _, _, _, h in attributed_logs if h}
+    step_unit = "day" if len(days_set) >= 6 else "hour"
+    time_steps = sorted(days_set if step_unit == "day" else hours_set)
+
+    for eid, dc, amt, day_ts, hour_ts in attributed_logs:
+        meta = env_meta[eid]
+        t_key = day_ts if step_unit == "day" else hour_ts
+        if dc == "DEBIT":
+            meta["total_debit"] += amt
+            meta["tx_debit"] += 1
+            if t_key:
+                meta["debit_by_day" if step_unit == "day" else "debit_by_hour"][t_key] = (
+                    meta["debit_by_day" if step_unit == "day" else "debit_by_hour"].get(t_key, 0.0) + amt
+                )
+        else:
+            meta["total_credit"] += amt
+            meta["tx_credit"] += 1
+            if t_key:
+                meta["credit_by_day" if step_unit == "day" else "credit_by_hour"][t_key] = (
+                    meta["credit_by_day" if step_unit == "day" else "credit_by_hour"].get(t_key, 0.0) + amt
+                )
+
+    non_zero = [
+        (eid, m)
+        for eid, m in env_meta.items()
+        if m["total_debit"] > 0 or m["total_credit"] > 0
+    ]
+    zero_envelopes = [
+        {"id": f"env-z{idx}", "label": m["label"]}
+        for idx, (_, m) in enumerate(
+            [(eid, m) for eid, m in env_meta.items() if m["total_debit"] == 0 and m["total_credit"] == 0],
+            start=1,
+        )
+    ]
+
+    # Sort descending by total posted amount (largest at back)
+    non_zero.sort(key=lambda x: (-(x[1]["total_debit"] + x[1]["total_credit"]), x[1]["label"]))
+
+    d_map_key = "debit_by_day" if step_unit == "day" else "debit_by_hour"
+    c_map_key = "credit_by_day" if step_unit == "day" else "credit_by_hour"
+
+    layers: List[Dict[str, Any]] = []
+    if len(non_zero) > 6:
+        top_5 = non_zero[:5]
+        rest = non_zero[5:]
+        for idx, (_, m) in enumerate(top_5, start=1):
+            layers.append({
+                "id": f"env-{idx}",
+                "label": m["label"],
+                "total_debit": round(m["total_debit"], 2),
+                "total_credit": round(m["total_credit"], 2),
+                "tx_debit": suppress_count(m["tx_debit"], min_cell_size),
+                "tx_credit": suppress_count(m["tx_credit"], min_cell_size),
+                "debits": [round(m[d_map_key].get(t, 0.0), 2) for t in time_steps],
+                "credits": [round(m[c_map_key].get(t, 0.0), 2) for t in time_steps],
+            })
+        other_deb = sum(m["total_debit"] for _, m in rest)
+        other_cred = sum(m["total_credit"] for _, m in rest)
+        other_tx_deb = sum(m["tx_debit"] for _, m in rest)
+        other_tx_cred = sum(m["tx_credit"] for _, m in rest)
+        layers.append({
+            "id": "env-other",
+            "label": f"Other envelopes ({len(rest)})",
+            "total_debit": round(other_deb, 2),
+            "total_credit": round(other_cred, 2),
+            "tx_debit": suppress_count(other_tx_deb, min_cell_size),
+            "tx_credit": suppress_count(other_tx_cred, min_cell_size),
+            "debits": [round(sum(m[d_map_key].get(t, 0.0) for _, m in rest), 2) for t in time_steps],
+            "credits": [round(sum(m[c_map_key].get(t, 0.0) for _, m in rest), 2) for t in time_steps],
+        })
+    else:
+        for idx, (_, m) in enumerate(non_zero, start=1):
+            layers.append({
+                "id": f"env-{idx}",
+                "label": m["label"],
+                "total_debit": round(m["total_debit"], 2),
+                "total_credit": round(m["total_credit"], 2),
+                "tx_debit": suppress_count(m["tx_debit"], min_cell_size),
+                "tx_credit": suppress_count(m["tx_credit"], min_cell_size),
+                "debits": [round(m[d_map_key].get(t, 0.0), 2) for t in time_steps],
+                "credits": [round(m[c_map_key].get(t, 0.0), 2) for t in time_steps],
+            })
+
+    tot_deb = round(sum(l["total_debit"] for l in layers), 2)
+    tot_cred = round(sum(l["total_credit"] for l in layers), 2)
+    # Order final layers BACK to FRONT by total descending (largest at back and lightest)
+    layers.sort(key=lambda l: (-(l["total_debit"] + l["total_credit"]), l["label"]))
+    diff = round(abs(tot_deb - tot_cred), 2)
+
+    return {
+        "step_unit": step_unit,
+        "time_steps": time_steps,
+        "layers": layers,
+        "zero_envelopes": zero_envelopes,
+        "balance": {
+            "total_debit": tot_deb,
+            "total_credit": tot_cred,
+            "diff": diff,
+            "balanced": diff < 0.01,
+        },
+        "small_count_threshold": min_cell_size,
+    }
 
 
 def build_bridge_envelopes_overview_sql(

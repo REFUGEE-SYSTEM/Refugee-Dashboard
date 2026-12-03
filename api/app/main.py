@@ -16,14 +16,16 @@ from .queries import (
     RegistryFilters,
     age_group_from_birth_date,
     build_bgtask_where,
-    build_bridge_bank_ledger_sql,
+    build_bridge_accounting_logs_sql,
     build_bridge_daily_disbursed_sql,
     build_bridge_disb_where,
     build_bridge_disbursement_stages_sql,
     build_bridge_envelope_where,
     build_bridge_envelopes_overview_sql,
     build_bridge_funnel_sql,
+    build_bridge_ledger_envelopes_sql,
     build_bridge_recon_errors_sql,
+    build_ledger_layers_payload,
     build_pbms_list_where,
     build_registry_age_bands_sql,
     build_registry_composition_sql,
@@ -1470,27 +1472,23 @@ def bridge_recon_errors(settings: Settings = Depends(get_settings)):
     return cache.get_or_set("bridge:recon_errors", _load)
 
 
-@app.get("/api/bridge/charts/bank-ledger")
-def bridge_bank_ledger(settings: Settings = Depends(get_settings)):
+@app.get("/api/bridge/charts/ledger-layers")
+def bridge_ledger_layers(f: BridgeFilters = Depends(_bridge_filters), settings: Settings = Depends(get_settings)):
     cache = _get_cache(settings)
+    key = f"bridge:ledger_layers:{f}"
 
     def _load():
         m = settings.min_cell_size
-        sql = build_bridge_bank_ledger_sql()
+        pbms_progs = _get_all_pbms_programmes(settings)
+        env_sql, env_params = build_bridge_ledger_envelopes_sql(f, pbms_progs)
+        log_sql = build_bridge_accounting_logs_sql()
+        with _connect(settings.db_host, settings.bridge_port, settings.bridge_db, settings.ro_user, settings.ro_password) as conn:
+            env_rows = _fetchall(conn, env_sql, env_params)
         with _connect(settings.db_host, settings.bridge_port, settings.examplebank_db, settings.ro_user, settings.ro_password) as conn:
-            rows = _fetchall(conn, sql)
-        return {
-            "items": [
-                {
-                    "label": r["debit_credit"],
-                    **suppress_count(r["tx_count"], m),
-                    "total_amount": float(r["total_amount"] or 0),
-                }
-                for r in rows
-            ]
-        }
+            log_rows = _fetchall(conn, log_sql)
+        return build_ledger_layers_payload(env_rows, log_rows, min_cell_size=m)
 
-    return cache.get_or_set("bridge:bank_ledger", _load)
+    return cache.get_or_set(key, _load)
 
 
 @app.get("/api/bridge/charts/envelopes-overview")
