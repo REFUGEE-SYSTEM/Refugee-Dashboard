@@ -8,9 +8,8 @@ on:
 permissions:
   contents: read
 concurrency:
-  # Do not let a push validation cancel the corresponding PR validation.
-  # Only supersede pending/running runs of the same event/ref when safe.
-  group: refugee-dashboard-ci-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
+  # Give each workflow attempt its own group: never cancel a running CI run.
+  group: refugee-dashboard-ci-${{ github.run_id }}-${{ github.run_attempt }}
   cancel-in-progress: false
 jobs:
   api-and-ui:
