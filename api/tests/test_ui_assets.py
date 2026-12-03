@@ -284,15 +284,15 @@ class TestUiHeaderLogo(unittest.TestCase):
 
         with open(os.path.join(ROOT, "ui", "src", "components", "BridgeDashboard.jsx"), encoding="utf-8") as f:
             br_jsx = f.read()
-        for removed in ("html2canvas", "Export CSV", "Screenshot", "handleBack", "Payment Funnel", "Time to pay", "/api/bridge/charts/funnel", "/api/bridge/charts/time-to-pay", "/api/bridge/charts/bank-ledger", "ov-kpi-note", 'type: "treemap"', 'type: "pictorialBar"'):
+        for removed in ("html2canvas", "Export CSV", "Screenshot", "handleBack", "Payment Funnel", "Time to pay", "/api/bridge/charts/funnel", "/api/bridge/charts/time-to-pay", "/api/bridge/charts/bank-ledger", "ov-kpi-note", 'type: "treemap"', 'type: "pictorialBar"', "BridgeLedgerLayersCard", "ov-seg-ctrl"):
             self.assertNotIn(removed, br_jsx)
-        for marker in ('coordinateSystem: "polar"', 'type: "line"', 'type: "sunburst"', "BridgeLedgerLayersCard", 'type: "scatter"', 'type: "gauge"', "infoTooltip", "Total Cash disbursed (UGX)", "Treasury ledger by envelope (aggregate, cash-only)", "ov-seg-ctrl"):
+        for marker in ('coordinateSystem: "polar"', 'type: "line"', 'type: "sunburst"', "BridgeLedgerHumpsCard", 'type: "scatter"', 'type: "gauge"', "infoTooltip", "Total Cash disbursed (UGX)", "UGX · PBMS programme cycles (cash-only, test excluded)"):
             self.assertIn(marker, br_jsx)
         for ptitle in (
             "Payment status",
             "Disbursed per Day (UGX)",
             "Amount by programme & cycle",
-            "Bank Ledger",
+            "Bank Ledger (Debits vs Credits)",
             "Payments by region & settlement",
             "SPAR mapped details",
         ):

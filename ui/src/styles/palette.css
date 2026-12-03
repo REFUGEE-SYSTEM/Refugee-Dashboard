@@ -31,14 +31,6 @@
   --cat-crimson: #9e2a2b;
   --cat-slate: #64748b;
 
-  /* Bank Ledger 2.5D Sequential Blue-Teal Ramp (Back -> Front, Light -> Dark) */
-  --ledger-layer-0: #cfe3e8;
-  --ledger-layer-1: #9cc6d1;
-  --ledger-layer-2: #6aa7bb;
-  --ledger-layer-3: #3f86a3;
-  --ledger-layer-4: #25688a;
-  --ledger-layer-5: #143f62;
-
   /* Highlighted District Colours (>= 3:1 vs #EDF4F6 no-records tint) */
   --dist-isingiro: #c26504;
   --dist-adjumani: #7c5cd6;

@@ -1525,31 +1525,13 @@
   text-decoration: underline;
 }
 
-/* ---------------- Bank Ledger 2.5D Layered Area Panel ---------------- */
-.ov-ledger-panel .ov-card-head {
-  flex-wrap: wrap;
-  row-gap: 4px;
-}
-
-.ov-ledger-panel .ov-card-sub {
-  white-space: normal;
-  overflow: visible;
-  text-overflow: clip;
-}
-
-.ov-ledger-head-controls {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  flex-wrap: wrap;
-}
-
+/* ---------------- Bank Ledger Dual Overlapping Humps Panel ---------------- */
 .ov-bal-chip {
   display: inline-flex;
   align-items: center;
-  padding: 2px 7px;
+  padding: 2px 8px;
   border-radius: 999px;
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 700;
   background: #ecfdf5;
   color: #065f46;
@@ -1563,107 +1545,50 @@
   border-color: #fde68a;
 }
 
-.ov-seg-ctrl {
-  display: inline-flex;
-  border: 1px solid var(--border-subtle);
-  border-radius: 7px;
-  overflow: hidden;
-  background: #f8fafc;
-}
-
-.ov-seg-btn {
-  border: none;
-  background: transparent;
-  padding: 2px 8px;
-  font-size: 10.5px;
-  font-weight: 600;
-  color: var(--text-muted);
-  cursor: pointer;
-}
-
-.ov-seg-btn.is-active {
-  background: #143f62;
-  color: #ffffff;
-}
-
-.ov-seg-btn:focus-visible {
-  outline: 2px solid #2563eb;
-  outline-offset: -2px;
-}
-
-.ov-ledger-wrap {
+.ov-humps-wrap {
   display: flex;
   flex-direction: column;
   flex: 1;
   min-height: 0;
+  gap: 6px;
 }
 
-.ov-ledger-stage {
-  position: relative;
+.ov-humps-plot {
   flex: 1;
-  min-height: 150px;
+  min-height: 120px;
   display: flex;
 }
 
-.ov-ledger-canvas {
-  width: 100%;
-  height: 100%;
-  min-height: 150px;
+.ov-humps-plot > *,
+.ov-humps-wrap .ov-modal-map-canvas > * {
+  flex: 1;
+  min-height: 0;
 }
 
-.ov-ledger-legend {
-  position: absolute;
-  top: 4px;
-  left: 4px;
-  z-index: 3;
-  list-style: none;
-  margin: 0;
-  padding: 4px 6px;
-  background: rgba(255, 255, 255, 0.86);
-  border-radius: 6px;
+.ov-humps-wrap .ov-modal-map-canvas {
   display: flex;
   flex-direction: column;
-  gap: 2px;
-  max-width: 46%;
+  height: clamp(220px, 34vh, 320px);
 }
 
-.ov-ledger-leg-item {
+.ov-humps-legend {
   display: flex;
   align-items: center;
-  gap: 5px;
-  font-size: 12px;
-  line-height: 1.25;
-  color: #173456;
-  cursor: default;
-  transition: opacity 120ms ease;
-}
-
-.ov-ledger-leg-item.is-dimmed {
-  opacity: 0.35;
-}
-
-.ov-ledger-leg-item.is-active {
-  font-weight: 700;
-}
-
-.ov-ledger-swatch {
-  width: 9px;
-  height: 9px;
-  border-radius: 2px;
-  flex-shrink: 0;
-}
-
-.ov-ledger-leg-name {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.ov-ledger-leg-val {
-  margin-left: auto;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  padding: 4px 2px 0;
+  border-top: 1px solid var(--border-subtle);
   font-size: 11px;
-  color: #4a607a;
+  color: var(--text-primary);
   flex-shrink: 0;
+}
+
+.ov-humps-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
 }
 
 /* ---------------- Stage H: Equal 3x2 Payments Grid & SPAR Gauges ---------------- */

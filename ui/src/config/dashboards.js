@@ -69,7 +69,7 @@ export const DASHBOARD_CONFIGS = {
       { id: "payment_status", chartType: "polar-bar" },
       { id: "daily_disbursed", chartType: "area-line" },
       { id: "programme_cycle", chartType: "sunburst" },
-      { id: "bank_ledger", chartType: "layered-area-25d" },
+      { id: "bank_ledger", chartType: "overlap-humps" },
       { id: "by_region", chartType: "pill-bar-scatter" },
       { id: "spar_details", chartType: "dual-gauge" },
     ],

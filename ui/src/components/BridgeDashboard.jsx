@@ -9,7 +9,7 @@ import DashboardShell from "./shared/DashboardShell.jsx";
 import EChartCard from "./EChartCard.jsx";
 import ExpandBtn from "./shared/ExpandBtn.jsx";
 import { SidebarSelect } from "./shared/DashboardSidebar.jsx";
-import BridgeLedgerLayersCard from "./BridgeLedgerLayersCard.jsx";
+import BridgeLedgerHumpsCard from "./BridgeLedgerHumpsCard.jsx";
 
 function fmtUgx(val) {
   return Number(val || 0).toLocaleString();
@@ -24,7 +24,6 @@ export default function BridgeDashboard() {
   const [data, setData] = useState({});
   const [asOf, setAsOf] = useState(() => formatTimeHHMM(new Date()));
   const [expandedPanel, setExpandedPanel] = useState(null);
-  const [ledgerSide, setLedgerSide] = useState("debits");
   const lastExpandBtnRef = useRef(null);
 
   useEffect(() => {
@@ -89,8 +88,6 @@ export default function BridgeDashboard() {
   const dailyItems = data.daily?.items || [];
   const progCycleItems = data.progCycle?.items || [];
   const ledgerData = data.ledger || {};
-  const ledgerLayers = ledgerData.layers || [];
-  const ledgerBalance = ledgerData.balance || {};
   const regionItems = data.byRegion?.items || [];
   const spar = data.spar || {};
 
@@ -367,14 +364,14 @@ export default function BridgeDashboard() {
     [progCycleItems, payHues]
   );
 
-  // 4. Bank Ledger (2.5D layered area chart rendered via BridgeLedgerLayersCard)
-  const ledgerDebTot = Number(ledgerBalance.total_debit ?? 0);
-  const ledgerCredTot = Number(ledgerBalance.total_credit ?? 0);
-  const ledgerDiff = Number(ledgerBalance.diff ?? 0);
-  const ledgerBalanced = ledgerBalance.balanced !== false && ledgerDiff < 0.01;
-  const ledgerBalanceText = ledgerBalanced
-    ? `Debits ${fmtUgx(ledgerDebTot)} = Credits ${fmtUgx(ledgerCredTot)}, balanced`
-    : `Out of balance by ${fmtUgx(ledgerDiff)} UGX`;
+  // 4. Bank Ledger (dual overlapping humps chart rendered via BridgeLedgerHumpsCard)
+  const ledgerTotals = ledgerData.totals || {};
+  const ledgerBalance = ledgerData.balance || {};
+  const ledgerDebTot = Number(ledgerTotals.debit_ugx ?? 0);
+  const ledgerCredTot = Number(ledgerTotals.credit_ugx ?? 0);
+  const ledgerDebTx = ledgerTotals.debit_tx;
+  const ledgerCredTx = ledgerTotals.credit_tx;
+  const ledgerDiff = Number(ledgerBalance.diff_ugx ?? 0);
 
   // 5. Payments by region & settlement — pill progress bars with value knobs (Emerald Green family)
   const topSettlements = useMemo(() => regionItems.slice(0, 6), [regionItems]);
@@ -497,43 +494,33 @@ export default function BridgeDashboard() {
         rows: progCycleItems.map((r) => [r.programme, r.cycle_name, fmtCell(r.declared), fmtUgx(r.amount_ugx)]),
       },
       ledger: {
-        title: "Bank Ledger",
-        subtitle: `Treasury ledger by envelope (aggregate, cash-only) · ${ledgerBalanceText}`,
-        customBody: (
-          <BridgeLedgerLayersCard
-            ledgerData={ledgerData}
-            side={ledgerSide}
-            loading={loading}
-            className="ov-modal-map-canvas"
-          />
+        title: "Bank Ledger (Debits vs Credits)",
+        subtitle: "UGX · PBMS programme cycles (cash-only, test excluded)",
+        renderChart: () => (
+          <BridgeLedgerHumpsCard ledgerData={ledgerData} loading={loading} />
         ),
-        columns: [
-          "Time Step",
-          ...ledgerLayers.map((l) => l.label),
-          ...(ledgerData.zero_envelopes || []).map((z) => z.label),
-          `Total (${ledgerSide === "credits" ? "Credits" : "Debits"})`,
-        ],
+        columns: ["Time Bucket", "Debits (UGX)", "Credits (UGX)", "Debit Tx", "Credit Tx"],
         rows: [
-          ...(ledgerData.time_steps || []).map((ts, tIdx) => {
-            const sideKey = ledgerSide === "credits" ? "credits" : "debits";
-            const vals = ledgerLayers.map((l) => Number((l[sideKey] || [])[tIdx] || 0));
-            const zeros = (ledgerData.zero_envelopes || []).map(() => 0);
-            const rowTot = vals.reduce((a, b) => a + b, 0);
-            return [ts, ...vals.map(fmtUgx), ...zeros.map(fmtUgx), fmtUgx(rowTot)];
-          }),
+          ...(ledgerData.time_steps || []).map((ts, tIdx) => [
+            ts,
+            fmtUgx((ledgerData.debits || [])[tIdx] || 0),
+            fmtUgx((ledgerData.credits || [])[tIdx] || 0),
+            fmtCell((ledgerData.debit_counts || [])[tIdx] || 0),
+            fmtCell((ledgerData.credit_counts || [])[tIdx] || 0),
+          ]),
           [
             "Total",
-            ...ledgerLayers.map((l) =>
-              fmtUgx(ledgerSide === "credits" ? l.total_credit : l.total_debit)
-            ),
-            ...(ledgerData.zero_envelopes || []).map(() => "0"),
-            fmtUgx(ledgerSide === "credits" ? ledgerCredTot : ledgerDebTot),
+            fmtUgx(ledgerDebTot),
+            fmtUgx(ledgerCredTot),
+            fmtCell(ledgerDebTx),
+            fmtCell(ledgerCredTx),
           ],
           [
-            "Balance",
-            ...ledgerLayers.map(() => "—"),
-            ...(ledgerData.zero_envelopes || []).map(() => "—"),
-            ledgerBalanceText,
+            "Difference",
+            fmtUgx(ledgerDiff),
+            ledgerBalance.balanced !== false ? "Balanced" : "Unbalanced",
+            "—",
+            "—",
           ],
         ],
       },
@@ -560,7 +547,7 @@ export default function BridgeDashboard() {
       },
     };
     return map[expandedPanel] || null;
-  }, [expandedPanel, declaredTot, k.shipped_to_bank, stageRadialOption, paymentStatusRows, dailyOption, dailyItems, sunburstOption, progCycleItems, ledgerData, ledgerLayers, ledgerSide, ledgerDebTot, ledgerCredTot, ledgerBalanceText, loading, regionOption, regionItems, sparCovOption, spar]);
+  }, [expandedPanel, declaredTot, k.shipped_to_bank, stageRadialOption, paymentStatusRows, dailyOption, dailyItems, sunburstOption, progCycleItems, ledgerData, ledgerDebTot, ledgerCredTot, ledgerDebTx, ledgerCredTx, ledgerDiff, ledgerBalance, loading, regionOption, regionItems, sparCovOption, spar]);
 
   const config = DASHBOARD_CONFIGS.bridge;
 
@@ -656,43 +643,13 @@ export default function BridgeDashboard() {
             )}
           </ChartPanel>
 
-          {/* 4. Bank Ledger (2.5D layered area chart in perspective) */}
+          {/* 4. Bank Ledger (Debits vs Credits dual overlapping humps) */}
           <ChartPanel
-            title="Bank Ledger"
-            subtitle="Treasury ledger by envelope (aggregate, cash-only)"
-            className="ov-ledger-panel"
-            extraHeader={
-              <div className="ov-ledger-head-controls">
-                <span className={`ov-bal-chip${ledgerBalanced ? "" : " is-warn"}`} title={ledgerBalanceText}>
-                  {ledgerBalanceText}
-                </span>
-                <div className="ov-seg-ctrl" role="group" aria-label="Ledger side">
-                  <button
-                    type="button"
-                    className={`ov-seg-btn${ledgerSide === "debits" ? " is-active" : ""}`}
-                    aria-pressed={ledgerSide === "debits"}
-                    onClick={() => setLedgerSide("debits")}
-                  >
-                    Debits
-                  </button>
-                  <button
-                    type="button"
-                    className={`ov-seg-btn${ledgerSide === "credits" ? " is-active" : ""}`}
-                    aria-pressed={ledgerSide === "credits"}
-                    onClick={() => setLedgerSide("credits")}
-                  >
-                    Credits
-                  </button>
-                </div>
-              </div>
-            }
+            title="Bank Ledger (Debits vs Credits)"
+            subtitle="UGX · PBMS programme cycles (cash-only, test excluded)"
             onExpand={(e) => openPanel("ledger", e)}
           >
-            <BridgeLedgerLayersCard
-              ledgerData={ledgerData}
-              side={ledgerSide}
-              loading={loading}
-            />
+            <BridgeLedgerHumpsCard ledgerData={ledgerData} loading={loading} />
           </ChartPanel>
 
           {/* 5. Payments by region & settlement (pill progress bars with value knobs) */}
