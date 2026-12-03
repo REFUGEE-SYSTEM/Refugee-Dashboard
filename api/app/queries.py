@@ -489,12 +489,17 @@ def resolve_geojson_district_alias(name: Optional[str]) -> Optional[str]:
 
 
 def mask_functional_id(func_id: Optional[str]) -> str:
-    """Return a masked identifier (e.g. RF-••••5074) with only the last 4 characters."""
-    raw = (func_id or "").strip()
+    """Mask a functional identifier while retaining only its final four characters.
+
+    The raw identifier must never be returned to dashboard clients or included in
+    aggregate API payloads. Short, blank and missing identifiers use one stable
+    placeholder so callers cannot infer the original value.
+    """
+    raw = str(func_id or "").strip()
     if len(raw) < 4:
         return "RF-••••"
     suffix = raw[-4:]
-    prefix = "RF-" if raw.upper().startswith("RF-") else ""
+    prefix = "RF-" if raw[:3].upper() == "RF-" else ""
     return f"{prefix}••••{suffix}"
 
 
