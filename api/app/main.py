@@ -1289,9 +1289,11 @@ def _bridge_filters(
     date_from: Optional[str] = Query(None),
     date_to: Optional[str] = Query(None),
     payment_stage: Optional[str] = Query(None),
-    envelope_source: str = Query("pbms"),
+    envelope_source: Optional[str] = Query(None),
+    settings: Settings = Depends(get_settings),
 ) -> BridgeFilters:
-    src = envelope_source if envelope_source in ("pbms", "test", "all") else "pbms"
+    default_src = settings.bridge_envelope_source if settings.bridge_envelope_source in ("pbms", "test", "all") else "pbms"
+    src = envelope_source if envelope_source in ("pbms", "test", "all") else default_src
     return BridgeFilters(
         programme=programme or None,
         benefit_code=benefit_code or None,
@@ -1394,50 +1396,6 @@ def bridge_kpis(f: BridgeFilters = Depends(_bridge_filters), settings: Settings 
             "reversal_or_failure_rate": {"value": rev_rate, "suppressed": False},
             "small_count_threshold": m,
         }
-
-    return cache.get_or_set(key, _load)
-
-
-@app.get("/api/bridge/charts/funnel")
-def bridge_funnel(f: BridgeFilters = Depends(_bridge_filters), settings: Settings = Depends(get_settings)):
-    cache = _get_cache(settings)
-    key = f"bridge:funnel:{f}"
-
-    def _load():
-        m = settings.min_cell_size
-        pbms_progs = _get_all_pbms_programmes(settings)
-        f_sql, f_params = build_bridge_funnel_sql(f, pbms_progs)
-        d_sql, d_params = build_bridge_disbursement_stages_sql(f, pbms_progs)
-        with _connect(settings.db_host, settings.bridge_port, settings.bridge_db, settings.ro_user, settings.ro_password) as conn:
-            row = _fetchone(conn, f_sql, f_params)
-            stages = _fetchall(conn, d_sql, d_params)
-
-        stage_counts = {r["payment_stage"]: int(r["disbursement_count"] or 0) for r in stages}
-        declared = int(row.get("declared_disbursements") or 0)
-        received = int(row.get("received_disbursements") or 0) or declared
-        addr_resolved = (
-            stage_counts.get("FA_RESOLVED", 0)
-            + stage_counts.get("SENT_TO_BANK", 0)
-            + stage_counts.get("RECONCILED", 0)
-            + stage_counts.get("REVERSED", 0)
-        )
-        funds_checked = int(row.get("funds_checked_envelopes") or 0)
-        funds_blocked = int(row.get("funds_blocked_envelopes") or 0)
-        shipped = int(row.get("shipped_disbursements") or 0)
-        reconciled = int(row.get("reconciled_disbursements") or 0)
-        reversed_cnt = int(row.get("reversed_disbursements") or 0)
-
-        items = [
-            {"stage": "Declared", **suppress_count(declared, m)},
-            {"stage": "Received", **suppress_count(received, m)},
-            {"stage": "Address resolved", **suppress_count(addr_resolved, m)},
-            {"stage": "Funds checked (env)", **suppress_count(funds_checked, m)},
-            {"stage": "Funds blocked (env)", **suppress_count(funds_blocked, m)},
-            {"stage": "Shipped", **suppress_count(shipped, m)},
-            {"stage": "Reconciled", **suppress_count(reconciled, m)},
-            {"stage": "Reversed", **suppress_count(reversed_cnt, m)},
-        ]
-        return {"items": items}
 
     return cache.get_or_set(key, _load)
 
@@ -1605,51 +1563,90 @@ def bridge_programme_cycle(f: BridgeFilters = Depends(_bridge_filters), settings
     return cache.get_or_set(key, _load)
 
 
-@app.get("/api/bridge/charts/time-to-pay")
-def bridge_time_to_pay(f: BridgeFilters = Depends(_bridge_filters), settings: Settings = Depends(get_settings)):
+@app.get("/api/bridge/charts/spar-details")
+def bridge_spar_details(f: BridgeFilters = Depends(_bridge_filters), settings: Settings = Depends(get_settings)):
     cache = _get_cache(settings)
-    key = f"bridge:ttp:{f}"
-    order = ["<1 min", "1-5 min", "5-30 min", ">30 min"]
+    key = f"bridge:spar_details:{f}"
 
     def _load():
         m = settings.min_cell_size
         pbms_progs = _get_all_pbms_programmes(settings)
         where, params = build_bridge_disb_where(f, pbms_progs)
+
+        with _connect(settings.db_host, settings.spar_port, settings.spar_db, settings.ro_user, settings.ro_password) as conn:
+            spar_rows = _fetchall(
+                conn,
+                """
+                SELECT id_value,
+                       COALESCE(active, false) AS active,
+                       COALESCE(NULLIF(SPLIT_PART(fa_value, ':', 1), ''), 'other') AS address_type,
+                       created_at::date::text AS day
+                FROM id_fa_mappings
+                """,
+            )
+
         with _connect(settings.db_host, settings.bridge_port, settings.bridge_db, settings.ro_user, settings.ro_password) as conn:
-            rows = _fetchall(
+            bridge_rows = _fetchall(
                 conn,
                 f"""
-                SELECT
-                  CASE
-                    WHEN EXTRACT(EPOCH FROM (r.created_at - e.created_at)) < 60 THEN '<1 min'
-                    WHEN EXTRACT(EPOCH FROM (r.created_at - e.created_at)) < 300 THEN '1-5 min'
-                    WHEN EXTRACT(EPOCH FROM (r.created_at - e.created_at)) < 1800 THEN '5-30 min'
-                    ELSE '>30 min'
-                  END AS bucket,
-                  COUNT(*) AS cnt
+                SELECT d.beneficiary_id AS rid,
+                       CASE WHEN fa.bank_account_number IS NOT NULL AND fa.bank_account_number <> '' THEN 1 ELSE 0 END AS is_resolved
                 FROM disbursements d
                 JOIN disbursement_envelopes e ON e.id = d.disbursement_envelope_id
-                JOIN disbursement_recons r ON r.disbursement_id = d.id
-                WHERE {where}
-                GROUP BY 1
-                """,
-                params,
-            )
-            avg_row = _fetchone(
-                conn,
-                f"""
-                SELECT ROUND(AVG(EXTRACT(EPOCH FROM (r.created_at - e.created_at)))::numeric, 1)::float AS avg_sec
-                FROM disbursements d
-                JOIN disbursement_envelopes e ON e.id = d.disbursement_envelope_id
-                JOIN disbursement_recons r ON r.disbursement_id = d.id
+                LEFT JOIN disbursement_batch_control bc ON bc.id = d.disbursement_batch_control_id
+                LEFT JOIN disbursement_resolution_financial_address fa ON fa.disbursement_id = d.id
+                LEFT JOIN disbursement_recons r ON r.disbursement_id = d.id
                 WHERE {where}
                 """,
                 params,
             )
-        by_b = {r["bucket"]: r["cnt"] for r in rows}
+
+        type_labels = {
+            "account_number": "Bank account",
+            "phone": "Mobile wallet",
+            "iban": "IBAN",
+            "other": "Other",
+        }
+
+        spar_active_ids = {r["id_value"] for r in spar_rows if r.get("active") and r.get("id_value")}
+        active_total = sum(1 for r in spar_rows if r.get("active"))
+
+        bridge_ids = {r["rid"] for r in bridge_rows if r.get("rid")}
+        mapped_ids = bridge_ids & spar_active_ids
+        total_disb = len(bridge_rows)
+        resolved_disb = sum(1 for r in bridge_rows if r.get("is_resolved") == 1)
+        unresolved_disb = max(0, total_disb - resolved_disb)
+
+        type_status_agg: Dict[tuple, int] = {}
+        date_agg: Dict[str, int] = {}
+        for r in spar_rows:
+            t_raw = (r.get("address_type") or "other").lower()
+            t_lbl = type_labels.get(t_raw, t_raw.replace("_", " ").title())
+            st_lbl = "Active" if r.get("active") else "Inactive"
+            type_status_agg[(t_lbl, st_lbl)] = type_status_agg.get((t_lbl, st_lbl), 0) + 1
+            if r.get("day"):
+                date_agg[r["day"]] = date_agg.get(r["day"], 0) + 1
+
+        cov_pct = round(100.0 * len(mapped_ids) / len(bridge_ids), 1) if bridge_ids else 0.0
+        res_pct = round(100.0 * resolved_disb / total_disb, 1) if total_disb else 0.0
+
         return {
-            "avg_sec": avg_row.get("avg_sec"),
-            "items": [{"bucket": b, **suppress_count(by_b.get(b, 0), m)} for b in order],
+            "active_mappings": suppress_count(active_total, m),
+            "entitled_beneficiaries": suppress_count(len(bridge_ids), m),
+            "mapped_beneficiaries": suppress_count(len(mapped_ids), m),
+            "mapping_coverage_pct": {"value": cov_pct, "suppressed": False},
+            "total_disbursements": suppress_count(total_disb, m),
+            "resolved_disbursements": suppress_count(resolved_disb, m),
+            "unresolved_disbursements": suppress_count(unresolved_disb, m),
+            "resolution_success_pct": {"value": res_pct, "suppressed": False},
+            "by_type_status": [
+                {"address_type": t, "status": s, **suppress_count(cnt, m)}
+                for (t, s), cnt in sorted(type_status_agg.items(), key=lambda x: (-x[1], x[0][0], x[0][1]))
+            ],
+            "by_date": [
+                {"day": d, **suppress_count(cnt, m)}
+                for d, cnt in sorted(date_agg.items())
+            ],
         }
 
     return cache.get_or_set(key, _load)

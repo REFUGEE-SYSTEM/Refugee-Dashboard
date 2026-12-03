@@ -51,13 +51,11 @@ export const DASHBOARD_CONFIGS = {
     filtersAriaLabel: "Payments Filters",
     sideCardText: "Uganda Refugee Payments · More data. Better decisions.",
     footerGoal:
-      "Goal: Aggregates only (no beneficiary IDs, account numbers, or financial addresses) · Cash-only funnel · Fictional demo data",
+      "Goal: Aggregates only (no beneficiary IDs, account numbers, or financial addresses) · Cash-only: commodity excluded · Fictional demo data",
     filterDefs: [
       { key: "programme", id: "br-prog", label: "Programme", metaKey: "programmes" },
       { key: "benefit_code", id: "br-code", label: "Benefit code", metaKey: "benefit_codes" },
-      { key: "envelope_id", id: "br-env", label: "Envelope", metaKey: "envelopes" },
       { key: "payment_stage", id: "br-stg", label: "Payment stage", metaKey: "payment_stages" },
-      { key: "envelope_source", id: "br-src", label: "Envelope source", metaKey: "envelope_sources", noAll: true },
     ],
   },
 };

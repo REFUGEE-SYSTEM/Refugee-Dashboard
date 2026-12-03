@@ -1514,3 +1514,54 @@
   outline: 2px solid #2563eb;
   outline-offset: 1px;
 }
+
+/* ---------------- Stage H: Equal 3x2 Payments Grid & SPAR Gauges ---------------- */
+.ov-rows-grid.ov-pay-grid {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-rows: minmax(0, 1fr) minmax(0, 1fr);
+}
+
+@media (max-width: 1100px) {
+  .ov-rows-grid.ov-pay-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-rows: auto;
+  }
+}
+
+@media (max-width: 680px) {
+  .ov-rows-grid.ov-pay-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.ov-spar-wrap {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  gap: 6px;
+}
+
+.ov-spar-gauges {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  flex: 1;
+  min-height: 0;
+}
+
+.ov-spar-gauges > .ov-card,
+.ov-spar-gauges > .card {
+  padding: 0;
+  border: none;
+  box-shadow: none;
+  border-radius: 0;
+  background: transparent;
+}
+
+.ov-spar-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  justify-content: center;
+}

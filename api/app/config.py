@@ -21,6 +21,7 @@ class Settings:
     small_count_threshold: int = int(
         os.environ.get("SMALL_COUNT_THRESHOLD", os.environ.get("MIN_CELL_SIZE", "0"))
     )
+    bridge_envelope_source: str = os.environ.get("BRIDGE_ENVELOPE_SOURCE", "pbms").strip().lower() or "pbms"
 
     @property
     def min_cell_size(self) -> int:

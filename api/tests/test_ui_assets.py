@@ -275,20 +275,20 @@ class TestUiHeaderLogo(unittest.TestCase):
 
         with open(os.path.join(ROOT, "ui", "src", "components", "BridgeDashboard.jsx"), encoding="utf-8") as f:
             br_jsx = f.read()
-        for removed in ("html2canvas", "Export CSV", "Screenshot", "handleBack"):
+        for removed in ("html2canvas", "Export CSV", "Screenshot", "handleBack", "Payment Funnel", "Time to pay", "/api/bridge/charts/funnel", "/api/bridge/charts/time-to-pay"):
             self.assertNotIn(removed, br_jsx)
-        for marker in ('type: "gauge"', 'type: "line"', 'type: "treemap"', "showBackground: true", 'stack: "ledger"', 'type: "funnel"'):
+        for marker in ('coordinateSystem: "polar"', 'type: "line"', 'type: "treemap"', 'type: "pictorialBar"', 'type: "scatter"', 'type: "gauge"'):
             self.assertIn(marker, br_jsx)
         for ptitle in (
             "Payment Stage",
             "Disbursed per Day (UGX)",
             "Amount by programme & cycle",
-            "Time to pay",
             "Bank Ledger (Debits vs Credits)",
             "Payments by region & settlement",
-            "Payment Funnel",
+            "SPAR mapped details",
         ):
             self.assertIn(ptitle, br_jsx)
+        self.assertNotIn("Envelope source", dash_js)
 
         with open(os.path.join(ROOT, "ui", "src", "config", "paletteTokens.js"), encoding="utf-8") as f:
             pal_js = f.read()

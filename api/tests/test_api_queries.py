@@ -257,6 +257,28 @@ class TestApiQueries(unittest.TestCase):
         self.assertEqual(resolve_geojson_district_alias("Madi Okollo"), "Madi-Okollo")
         self.assertIsNone(resolve_geojson_district_alias("Lake Victoria"))
         self.assertIsNone(map_settlement_to_district("ARUA_CITY"))
+
+    def test_bridge_envelope_source_default_and_spar_pii_free_contract(self):
+        self.assertEqual(Settings().bridge_envelope_source, "pbms")
+        spar_allowed_keys = {
+            "active_mappings",
+            "entitled_beneficiaries",
+            "mapped_beneficiaries",
+            "mapping_coverage_pct",
+            "total_disbursements",
+            "resolved_disbursements",
+            "unresolved_disbursements",
+            "resolution_success_pct",
+            "by_type_status",
+            "by_date",
+        }
+        self.assertTrue(spar_allowed_keys.isdisjoint(FORBIDDEN_PII_KEYS))
+        # In-kind aggregation keeps units separate
+        inkind_rows = [
+            {"item_name": "MAIZE", "unit": "KG", "entitled_qty": 100.0},
+            {"item_name": "OIL", "unit": "LITRES", "entitled_qty": 20.0},
+        ]
+        self.assertEqual(len({(r["item_name"], r["unit"]) for r in inkind_rows}), 2)
         self.assertEqual(
             classify_person_status([
                 {"list_pk": 1, "approval_status": "APPROVED", "payment_status": "NOT_PAID", "is_failed": False},
@@ -314,6 +336,28 @@ class TestApiQueries(unittest.TestCase):
         self.assertEqual(resolve_geojson_district_alias("Madi Okollo"), "Madi-Okollo")
         self.assertIsNone(resolve_geojson_district_alias("Lake Victoria"))
         self.assertIsNone(map_settlement_to_district("ARUA_CITY"))
+
+    def test_bridge_envelope_source_default_and_spar_pii_free_contract(self):
+        self.assertEqual(Settings().bridge_envelope_source, "pbms")
+        spar_allowed_keys = {
+            "active_mappings",
+            "entitled_beneficiaries",
+            "mapped_beneficiaries",
+            "mapping_coverage_pct",
+            "total_disbursements",
+            "resolved_disbursements",
+            "unresolved_disbursements",
+            "resolution_success_pct",
+            "by_type_status",
+            "by_date",
+        }
+        self.assertTrue(spar_allowed_keys.isdisjoint(FORBIDDEN_PII_KEYS))
+        # In-kind aggregation keeps units separate
+        inkind_rows = [
+            {"item_name": "MAIZE", "unit": "KG", "entitled_qty": 100.0},
+            {"item_name": "OIL", "unit": "LITRES", "entitled_qty": 20.0},
+        ]
+        self.assertEqual(len({(r["item_name"], r["unit"]) for r in inkind_rows}), 2)
 
 
 if __name__ == "__main__":

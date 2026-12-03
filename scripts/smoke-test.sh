@@ -116,14 +116,13 @@ endpoints = [
     "/api/pbms/beneficiaries/summary",
     "/api/bridge/filters",
     "/api/bridge/kpis",
-    "/api/bridge/charts/funnel",
     "/api/bridge/charts/payment-stage",
     "/api/bridge/charts/daily-disbursed",
     "/api/bridge/charts/recon-errors",
     "/api/bridge/charts/bank-ledger",
     "/api/bridge/charts/envelopes-overview",
     "/api/bridge/charts/programme-cycle",
-    "/api/bridge/charts/time-to-pay",
+    "/api/bridge/charts/spar-details",
     "/api/bridge/charts/by-region",
 ]
 import re
@@ -142,7 +141,7 @@ for ep in endpoints:
             assert not uuid_re.search(raw_text), f"UUID found in {ep}"
     print(f"[PASS] API {ep} -> HTTP 200 (PII-free JSON)")
 
-for deleted_ep in ("/api/pbms/beneficiaries/list",):
+for deleted_ep in ("/api/pbms/beneficiaries/list", "/api/bridge/charts/funnel", "/api/bridge/charts/time-to-pay"):
     try:
         urllib.request.urlopen(f"{base}{deleted_ep}", timeout=5)
         raise AssertionError(f"Deleted endpoint {deleted_ep} still returned 200!")
