@@ -39,4 +39,7 @@ jobs:
       - name: Shell syntax
         run: bash -n scripts/*.sh
       - name: Compose validation
-        run: docker compose config --quiet
+        run: |
+          cp .env.example .env
+          sed -i 's/^DASHBOARD_RO_PASSWORD=.*/DASHBOARD_RO_PASSWORD=ci-readonly-password/' .env
+          docker compose config --quiet
