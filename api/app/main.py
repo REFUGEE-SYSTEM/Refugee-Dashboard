@@ -1590,7 +1590,13 @@ def bridge_spar_details(f: BridgeFilters = Depends(_bridge_filters), settings: S
                 conn,
                 f"""
                 SELECT d.beneficiary_id AS rid,
-                       CASE WHEN fa.bank_account_number IS NOT NULL AND fa.bank_account_number <> '' THEN 1 ELSE 0 END AS is_resolved
+                       CASE
+                         WHEN fa.id IS NULL THEN 'PENDING'
+                         WHEN COALESCE(fa.bank_account_number, '') <> ''
+                           OR COALESCE(fa.mobile_number, '') <> ''
+                           OR COALESCE(fa.mapper_resolved_fa, '') <> '' THEN 'RESOLVED'
+                         ELSE 'FAILED'
+                       END AS res_status
                 FROM disbursements d
                 JOIN disbursement_envelopes e ON e.id = d.disbursement_envelope_id
                 LEFT JOIN disbursement_batch_control bc ON bc.id = d.disbursement_batch_control_id
@@ -1614,7 +1620,9 @@ def bridge_spar_details(f: BridgeFilters = Depends(_bridge_filters), settings: S
         bridge_ids = {r["rid"] for r in bridge_rows if r.get("rid")}
         mapped_ids = bridge_ids & spar_active_ids
         total_disb = len(bridge_rows)
-        resolved_disb = sum(1 for r in bridge_rows if r.get("is_resolved") == 1)
+        resolved_disb = sum(1 for r in bridge_rows if r.get("res_status") == "RESOLVED")
+        failed_res_disb = sum(1 for r in bridge_rows if r.get("res_status") == "FAILED")
+        pending_res_disb = sum(1 for r in bridge_rows if r.get("res_status") == "PENDING")
         unresolved_disb = max(0, total_disb - resolved_disb)
 
         type_status_agg: Dict[tuple, int] = {}
@@ -1637,6 +1645,8 @@ def bridge_spar_details(f: BridgeFilters = Depends(_bridge_filters), settings: S
             "mapping_coverage_pct": {"value": cov_pct, "suppressed": False},
             "total_disbursements": suppress_count(total_disb, m),
             "resolved_disbursements": suppress_count(resolved_disb, m),
+            "failed_resolution_disbursements": suppress_count(failed_res_disb, m),
+            "pending_resolution_disbursements": suppress_count(pending_res_disb, m),
             "unresolved_disbursements": suppress_count(unresolved_disb, m),
             "resolution_success_pct": {"value": res_pct, "suppressed": False},
             "by_type_status": [

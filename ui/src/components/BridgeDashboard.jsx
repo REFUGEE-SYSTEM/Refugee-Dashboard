@@ -483,7 +483,9 @@ export default function BridgeDashboard() {
         rows: [
           ...(spar.by_type_status || []).map((r) => [r.address_type, r.status, fmtCell(r)]),
           ...(spar.by_date || []).map((d) => ["Created on", d.day, fmtCell(d)]),
-          ["Resolution", "Resolved disbursements", `${fmtCell(spar.resolved_disbursements)} / ${fmtCell(spar.total_disbursements)}`],
+          ["Resolution (disbursement_resolution_financial_address)", "Resolved address", `${fmtCell(spar.resolved_disbursements)} / ${fmtCell(spar.total_disbursements)}`],
+          ["Resolution (disbursement_resolution_financial_address)", "Failed resolution", fmtCell(spar.failed_resolution_disbursements)],
+          ["Resolution (disbursement_resolution_financial_address)", "Pending resolution", fmtCell(spar.pending_resolution_disbursements)],
         ],
       },
     };
