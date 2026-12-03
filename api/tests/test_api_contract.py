@@ -1,8 +1,8 @@
 import unittest
 from datetime import date
 
-from app.main import ping
 from app.queries import age_group_from_birth_date, mask_functional_id, suppress_count
+from app.main import ping
 
 
 class DashboardApiContractTests(unittest.TestCase):
