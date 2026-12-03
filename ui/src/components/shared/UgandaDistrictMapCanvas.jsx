@@ -52,6 +52,7 @@ export default function UgandaDistrictMapCanvas({
   nameMap = undefined,
   tooltipFormatter,
   onDistrictClick,
+  onBackgroundClick,
   zoomDistrict = "",
   isolateDistrict = "",
   silentUnmatched = false,
@@ -92,7 +93,7 @@ export default function UgandaDistrictMapCanvas({
           "Madi Okollo": "Madi-Okollo",
         });
         if (!echarts.getMap(UGANDA_MAP_NAME)) {
-          echarts.registerMap(UGANDA_MAP_NAME, cleaned);
+          echarts.registerMap(UGANDA_MAP_NAME, geojson);
         }
         registeredUganda = true;
         if (!echarts.getMap(UGANDA_MAP_WITH_WATER_NAME)) {
@@ -194,6 +195,13 @@ export default function UgandaDistrictMapCanvas({
         onDistrictClick(params);
       });
     }
+    if (onBackgroundClick) {
+      chart.getZr().on("click", (ev) => {
+        if (!ev?.target && isolateDistrict) {
+          onBackgroundClick();
+        }
+      });
+    }
 
     let rafId = null;
     const doResize = () => {
@@ -227,7 +235,7 @@ export default function UgandaDistrictMapCanvas({
       window.removeEventListener("ov:sidebar-settled", onSidebarSettled);
       chart.dispose();
     };
-  }, [geoReady, seriesName, seriesData, nameMap, tooltipFormatter, onDistrictClick, zoomDistrict, isolateDistrict, silentUnmatched, selectedMode, emphasisColor, showWaterBodies, loading]);
+  }, [geoReady, seriesName, seriesData, nameMap, tooltipFormatter, onDistrictClick, onBackgroundClick, zoomDistrict, isolateDistrict, silentUnmatched, selectedMode, emphasisColor, showWaterBodies, loading]);
 
   if (geoError) {
     return <div className="ov-empty" role="alert">Map boundary load failed: {geoError}</div>;

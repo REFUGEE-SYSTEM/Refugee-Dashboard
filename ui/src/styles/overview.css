@@ -1471,7 +1471,8 @@
 .ov-ben-scale {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  flex-wrap: wrap;
+  gap: 4px 5px;
 }
 
 .ov-ben-scale-bar {
@@ -1487,48 +1488,11 @@
   height: 100%;
 }
 
-.ov-ben-zoom-card {
-  position: absolute;
-  right: 6px;
-  bottom: 6px;
-  background: rgba(255, 255, 255, 0.96);
-  border: 1px solid var(--border-subtle);
-  border-radius: 10px;
-  padding: 7px 10px;
-  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.08);
+.ov-map-hint {
   font-size: 11px;
-  line-height: 1.35;
-  max-width: 230px;
-  z-index: 4;
-}
-
-.ov-ben-zoom-card-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  font-weight: 700;
-  color: var(--text-primary);
-  margin-bottom: 2px;
-}
-
-.ov-ben-reset-btn {
-  border: 1px solid var(--border-subtle);
-  background: #f8fafc;
-  color: var(--text-primary);
-  border-radius: 6px;
-  padding: 2px 7px;
-  font-size: 10.5px;
-  font-weight: 600;
-  cursor: pointer;
-}
-
-.ov-ben-reset-btn:hover,
-.ov-ben-reset-btn:focus-visible {
-  background: #eff6ff;
-  border-color: #93c5fd;
-  outline: 2px solid #2563eb;
-  outline-offset: 1px;
+  color: var(--text-muted);
+  text-align: center;
+  padding: 2px 0;
 }
 
 /* ---------------- Stage H: Equal 3x2 Payments Grid & SPAR Gauges ---------------- */
@@ -1700,12 +1664,12 @@
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  padding: 2px 6px;
+  padding: 2px 5px;
   border-radius: 999px;
   border: 1px solid #cbd5e1;
   background: #ffffff;
   color: #173456;
-  font-size: 10.5px;
+  font-size: 10px;
   font-weight: 600;
   cursor: pointer;
   white-space: nowrap;

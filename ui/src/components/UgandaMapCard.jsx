@@ -29,6 +29,21 @@ export function formatDistrictCount(cell) {
   return typeof v === "number" ? v.toLocaleString() : String(v);
 }
 
+export function UgandaMapSectionLine() {
+  return (
+    <div className="ov-map-section-line">
+      <svg className="ov-map-pin-icon" viewBox="0 0 16 16" width="12" height="12" aria-hidden="true">
+        <path
+          fill="currentColor"
+          d="M8 1.5a4.5 4.5 0 0 0-4.5 4.5c0 3.2 4.5 8.5 4.5 8.5s4.5-5.3 4.5-8.5A4.5 4.5 0 0 0 8 1.5Zm0 6.2a1.7 1.7 0 1 1 0-3.4 1.7 1.7 0 0 1 0 3.4Z"
+        />
+      </svg>
+      <span className="ov-map-section-label">Uganda Map</span>
+      <span className="ov-map-section-rule" aria-hidden="true" />
+    </div>
+  );
+}
+
 export function UgandaMapLegend({ byDistrictLower, showCounts = LEGEND_COUNTS_PANEL, className = "" }) {
   return (
     <ul className={`ov-map-legend ${className}`.trim()} aria-label="Map district legend">
@@ -186,16 +201,7 @@ export default function UgandaMapCard({
             </div>
           </div>
 
-          <div className="ov-map-section-line">
-            <svg className="ov-map-pin-icon" viewBox="0 0 16 16" width="12" height="12" aria-hidden="true">
-              <path
-                fill="currentColor"
-                d="M8 1.5a4.5 4.5 0 0 0-4.5 4.5c0 3.2 4.5 8.5 4.5 8.5s4.5-5.3 4.5-8.5A4.5 4.5 0 0 0 8 1.5Zm0 6.2a1.7 1.7 0 1 1 0-3.4 1.7 1.7 0 0 1 0 3.4Z"
-              />
-            </svg>
-            <span className="ov-map-section-label">Uganda Map</span>
-            <span className="ov-map-section-rule" aria-hidden="true" />
-          </div>
+          <UgandaMapSectionLine />
         </>
       )}
 

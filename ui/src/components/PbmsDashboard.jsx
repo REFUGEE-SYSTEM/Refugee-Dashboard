@@ -10,6 +10,7 @@ import EChartCard from "./EChartCard.jsx";
 import ExpandBtn from "./shared/ExpandBtn.jsx";
 import { SidebarSelect } from "./shared/DashboardSidebar.jsx";
 import UgandaDistrictMapCanvas, { MAP_NO_RECORDS_COLOR } from "./shared/UgandaDistrictMapCanvas.jsx";
+import { UgandaMapSectionLine } from "./UgandaMapCard.jsx";
 
 const BEN_NAME_MAP = {
   Kalanga: "Kalangala",
@@ -91,11 +92,6 @@ function BeneficiariesMap({ districtsData, loading, zoomedDistrict, onZoomDistri
     return out;
   }, [withRecords, topColorByName, zoomedDistrict, mapHues]);
 
-  const zoomedItem = useMemo(
-    () => (zoomedDistrict ? withRecords.find((i) => i.district.toLowerCase() === zoomedDistrict.toLowerCase()) : null),
-    [withRecords, zoomedDistrict]
-  );
-
   const tooltipFormatter = useCallback((params) => {
     const name = params?.name || "";
     if (!name) return "";
@@ -131,6 +127,7 @@ function BeneficiariesMap({ districtsData, loading, zoomedDistrict, onZoomDistri
           nameMap={BEN_NAME_MAP}
           tooltipFormatter={tooltipFormatter}
           onDistrictClick={handleDistrictClick}
+          onBackgroundClick={() => onZoomDistrict("")}
           isolateDistrict={zoomedDistrict}
           silentUnmatched={false}
           selectedMode={false}
@@ -138,32 +135,10 @@ function BeneficiariesMap({ districtsData, loading, zoomedDistrict, onZoomDistri
           loading={loading}
           className={className}
         />
-        {zoomedDistrict && (
-          <div className="ov-ben-zoom-card" role="region" aria-label={`Details for ${zoomedDistrict}`}>
-            <div className="ov-ben-zoom-card-head">
-              <span>{zoomedItem ? `${zoomedItem.district} (${formatCodeLabel(zoomedItem.region)})` : zoomedDistrict}</span>
-              <button
-                type="button"
-                className="ov-ben-reset-btn"
-                onClick={() => onZoomDistrict("")}
-              >
-                Back to all districts
-              </button>
-            </div>
-            {zoomedItem ? (
-              <>
-                <div>Beneficiaries: <strong>{fmtCell(zoomedItem)}</strong></div>
-                <div>
-                  Received: <strong>{fmtCell(zoomedItem.received)}</strong> · Approved: <strong>{fmtCell(zoomedItem.approved)}</strong> · Pending: <strong>{fmtCell(zoomedItem.pending)}</strong> · Rejected: <strong>{fmtCell(zoomedItem.rejected)}</strong>
-                </div>
-                <div>Settlements: {(zoomedItem.settlements || []).map(formatCodeLabel).join(", ")}</div>
-              </>
-            ) : (
-              <div>No beneficiaries recorded</div>
-            )}
-          </div>
-        )}
       </div>
+      {zoomedDistrict && (
+        <div className="ov-map-hint">Click the district or press Esc to show all districts</div>
+      )}
       <div className="ov-ben-map-legend">
         <span className="ov-ben-scale">
           {topDistricts.map((td) => {
@@ -790,21 +765,11 @@ export default function PbmsDashboard() {
           {/* Left Portrait Map (4 cols x 2 rows) */}
           <ChartPanel
             title="Beneficiaries by district"
-            subtitle="Rhino Camp spans Madi-Okollo and Terego; shown under Madi-Okollo"
+            subtitle={`${fmtCell(distData.matched_count)} mapped · ${fmtCell(distData.not_recorded_count)} not recorded to a district`}
             className="ov-ben-map-portrait"
-            extraHeader={
-              zoomedDistrict ? (
-                <button
-                  type="button"
-                  className="ov-ben-reset-btn"
-                  onClick={() => setZoomedDistrict("")}
-                >
-                  Back to all districts
-                </button>
-              ) : null
-            }
             onExpand={(e) => openPanel("map", e)}
           >
+            <UgandaMapSectionLine />
             <BeneficiariesMap
               districtsData={distData}
               loading={loading}
