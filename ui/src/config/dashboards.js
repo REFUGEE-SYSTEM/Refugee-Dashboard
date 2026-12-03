@@ -6,6 +6,15 @@ export const DASHBOARD_CONFIGS = {
     brandTitle: "Refugee Uganda",
     brandSub: "Staff Analytics",
     roleChip: "Staff Registrar",
+    chartTypes: [
+      { id: "verification_rate", chartType: "gauge" },
+      { id: "registration_trend", chartType: "area-line-reg" },
+      { id: "top_nationalities", chartType: "bar-horizontal" },
+      { id: "age_gender", chartType: "bar-grouped" },
+      { id: "country_of_origin", chartType: "radar" },
+      { id: "legal_status_district", chartType: "bar-stacked" },
+      { id: "population_map", chartType: "map" },
+    ],
     filtersAriaLabel: "Registry Filters",
     sideCardText: "Uganda Refugee Registry · More data. Better decisions.",
     footerGoal:
@@ -26,6 +35,14 @@ export const DASHBOARD_CONFIGS = {
     brandTitle: "Refugee Uganda",
     brandSub: "Staff Analytics",
     roleChip: "Beneficiary Analyst",
+    chartTypes: [
+      { id: "beneficiaries_map", chartType: "map" },
+      { id: "status_by_programme", chartType: "sankey" },
+      { id: "paid_vs_unpaid", chartType: "pictogram-array" },
+      { id: "age_gender_profile", chartType: "heatmap" },
+      { id: "why_rejected", chartType: "rose" },
+      { id: "in_kind", chartType: "bullet" },
+    ],
     filtersAriaLabel: "Beneficiary Filters",
     sideCardText: "Uganda Refugee Beneficiaries · More data. Better decisions.",
     footerGoal:
@@ -48,6 +65,14 @@ export const DASHBOARD_CONFIGS = {
     brandTitle: "Refugee Uganda",
     brandSub: "Staff Analytics",
     roleChip: "Payments Analyst",
+    chartTypes: [
+      { id: "payment_status", chartType: "polar-bar" },
+      { id: "daily_disbursed", chartType: "area-line" },
+      { id: "programme_cycle", chartType: "sunburst" },
+      { id: "bank_ledger", chartType: "pictorial-led" },
+      { id: "by_region", chartType: "pill-bar-scatter" },
+      { id: "spar_details", chartType: "dual-gauge" },
+    ],
     filtersAriaLabel: "Payments Filters",
     sideCardText: "Uganda Refugee Payments · More data. Better decisions.",
     footerGoal:

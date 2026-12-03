@@ -275,12 +275,12 @@ class TestUiHeaderLogo(unittest.TestCase):
 
         with open(os.path.join(ROOT, "ui", "src", "components", "BridgeDashboard.jsx"), encoding="utf-8") as f:
             br_jsx = f.read()
-        for removed in ("html2canvas", "Export CSV", "Screenshot", "handleBack", "Payment Funnel", "Time to pay", "/api/bridge/charts/funnel", "/api/bridge/charts/time-to-pay"):
+        for removed in ("html2canvas", "Export CSV", "Screenshot", "handleBack", "Payment Funnel", "Time to pay", "/api/bridge/charts/funnel", "/api/bridge/charts/time-to-pay", "ov-kpi-note", 'type: "treemap"'):
             self.assertNotIn(removed, br_jsx)
-        for marker in ('coordinateSystem: "polar"', 'type: "line"', 'type: "treemap"', 'type: "pictorialBar"', 'type: "scatter"', 'type: "gauge"'):
+        for marker in ('coordinateSystem: "polar"', 'type: "line"', 'type: "sunburst"', 'type: "pictorialBar"', 'type: "scatter"', 'type: "gauge"', "infoTooltip"):
             self.assertIn(marker, br_jsx)
         for ptitle in (
-            "Payment Stage",
+            "Payment status",
             "Disbursed per Day (UGX)",
             "Amount by programme & cycle",
             "Bank Ledger (Debits vs Credits)",
@@ -293,8 +293,16 @@ class TestUiHeaderLogo(unittest.TestCase):
         with open(os.path.join(ROOT, "ui", "src", "config", "paletteTokens.js"), encoding="utf-8") as f:
             pal_js = f.read()
         self.assertIn("SEMANTIC_COLORS", pal_js)
+        self.assertIn("PANEL_HUES", pal_js)
         for k in ("declared", "entitled", "reconciled", "blocked", "shipped", "reversed"):
             self.assertIn(f"{k}:", pal_js)
+
+        # v9: chartType IDs across all 3 pages must never repeat (except shared "map")
+        ct_matches = re.findall(r'chartType:\s*"([^"]+)"', dash_js)
+        self.assertEqual(len(ct_matches), 19, f"Expected 19 panels across 3 dashboards, got {len(ct_matches)}")
+        non_map = [c for c in ct_matches if c != "map"]
+        self.assertEqual(len(non_map), len(set(non_map)), f"Duplicate chartType across dashboards: {non_map}")
+        self.assertEqual(ct_matches.count("map"), 2)
 
         with open(os.path.join(ROOT, "docker-compose.yml"), encoding="utf-8") as f:
             dc_yml = f.read()

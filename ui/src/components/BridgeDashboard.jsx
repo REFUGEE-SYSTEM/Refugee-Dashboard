@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { DASHBOARD_CONFIGS } from "../config/dashboards.js";
 import { formatCodeLabel } from "../config/labels.js";
-import { AXIS_TEXT, GRID_LINE, PRIMARY_INK, SEMANTIC_COLORS } from "../config/paletteTokens.js";
+import { AXIS_TEXT, GRID_LINE, PANEL_HUES, PRIMARY_INK, SEMANTIC_COLORS } from "../config/paletteTokens.js";
 import { buildQuery, fetchJson, fmtCell, formatTimeHHMM, isSmallGroup } from "../utils/formatters.js";
 const INITIAL_FILTERS = {};
 import ChartPanel from "./shared/ChartPanel.jsx";
@@ -102,6 +102,8 @@ export default function BridgeDashboard() {
         value: fmtCell(k.declared_disbursements),
         sub: "Cash-only envelopes",
         title: "Total disbursements declared in cash envelopes (commodity envelopes excluded).",
+        infoTooltip:
+          "Showing PBMS programme cycles; test envelopes excluded. Cash-only: commodity envelopes are excluded here; in-kind is on the Beneficiaries dashboard.",
         small: isSmallGroup(k.declared_disbursements),
       },
       {
@@ -149,49 +151,74 @@ export default function BridgeDashboard() {
     [k, successRate, revRate]
   );
 
-  // 1. Payment Stage (concentric radial rings — polar bar)
+  // 1. Payment status (concentric radial rings — polar bar, mutually exclusive summing to Declared)
   const declaredTot = Number(k.declared_disbursements?.value ?? 0);
-  const shippedTot = Number(k.shipped_to_bank?.value ?? 0);
-  const reconciledTot = Number(k.reconciled?.value ?? 0);
-  const pendingTot = Number(k.pending_payments?.value ?? 0);
-  const radialMax = Math.max(1, declaredTot, reconciledTot, shippedTot, pendingTot);
+  const payHues = PANEL_HUES.payments;
+
+  const paymentStatusRows = useMemo(() => {
+    const byCode = {};
+    for (const s of stageItems) {
+      const code = s.label || s.payment_stage;
+      if (!byCode[code]) byCode[code] = { count: 0, amount: 0 };
+      byCode[code].count += Number(s.value ?? 0);
+      byCode[code].amount += Number(s.total_amount ?? 0);
+    }
+    const rec = byCode.RECONCILED || { count: 0, amount: 0 };
+    const sent = byCode.SENT_TO_BANK || { count: 0, amount: 0 };
+    const pend = {
+      count: (byCode.FA_RESOLVED?.count || 0) + (byCode.UNRESOLVED_OR_PENDING?.count || 0),
+      amount: (byCode.FA_RESOLVED?.amount || 0) + (byCode.UNRESOLVED_OR_PENDING?.amount || 0),
+    };
+    const rev = {
+      count: (byCode.REVERSED?.count || 0) + (byCode.CANCELLED?.count || 0),
+      amount: (byCode.REVERSED?.amount || 0) + (byCode.CANCELLED?.amount || 0),
+    };
+    return [
+      { key: "reconciled", label: "Reconciled", value: rec.count, amount: rec.amount, color: payHues.paymentStatus.reconciled },
+      { key: "sent", label: "Sent to bank (awaiting reconciliation)", value: sent.count, amount: sent.amount, color: payHues.paymentStatus.sentToBank },
+      { key: "pending", label: "Pending (not yet sent)", value: pend.count, amount: pend.amount, color: payHues.paymentStatus.pending },
+      { key: "reversed", label: "Reversed / failed", value: rev.count, amount: rev.amount, color: payHues.paymentStatus.reversed },
+    ];
+  }, [stageItems, payHues]);
+
+  const radialMax = Math.max(1, declaredTot, ...paymentStatusRows.map((r) => r.value));
 
   const stageRadialOption = useMemo(
     () => ({
-      color: [SEMANTIC_COLORS.pending, SEMANTIC_COLORS.shipped, SEMANTIC_COLORS.reconciled],
+      color: paymentStatusRows.map((r) => r.color),
       tooltip: {
         trigger: "item",
         formatter: (p) => `<b>${p.name}</b>: <b>${p.value}</b> of ${declaredTot} declared`,
       },
-      polar: { radius: ["34%", "86%"] },
+      polar: { radius: ["26%", "88%"] },
       angleAxis: { max: radialMax, startAngle: 90, show: false },
       radiusAxis: {
         type: "category",
-        data: ["Pending", "Shipped", "Reconciled"],
+        data: [...paymentStatusRows].reverse().map((r) => r.label),
         axisLine: { show: false },
         axisTick: { show: false },
-        axisLabel: { fontSize: 9.5, color: AXIS_TEXT, interval: 0 },
+        axisLabel: { show: false },
       },
       series: [
         {
           type: "bar",
           coordinateSystem: "polar",
           roundCap: true,
-          barWidth: 10,
+          barWidth: 9,
           showBackground: true,
           backgroundStyle: { color: "#EEF2F7" },
-          data: [
-            { name: "Pending", value: pendingTot, itemStyle: { color: SEMANTIC_COLORS.pending } },
-            { name: "Shipped to bank (cumulative)", value: shippedTot, itemStyle: { color: SEMANTIC_COLORS.shipped } },
-            { name: "Reconciled", value: reconciledTot, itemStyle: { color: SEMANTIC_COLORS.reconciled } },
-          ],
+          data: [...paymentStatusRows].reverse().map((r) => ({
+            name: r.label,
+            value: r.value,
+            itemStyle: { color: r.color },
+          })),
         },
       ],
     }),
-    [declaredTot, pendingTot, shippedTot, reconciledTot, radialMax]
+    [declaredTot, paymentStatusRows, radialMax]
   );
 
-  // 2. Disbursed per Day (UGX) — smooth gradient area wave with highlighted peak markers
+  // 2. Disbursed per Day (UGX) — smooth gradient area wave (Cobalt Blue family)
   const dailyPeak = useMemo(() => {
     if (!dailyItems.length) return null;
     return dailyItems.reduce((best, cur) => ((cur.total_amount || 0) > (best.total_amount || 0) ? cur : best), dailyItems[0]);
@@ -199,7 +226,7 @@ export default function BridgeDashboard() {
 
   const dailyOption = useMemo(
     () => ({
-      color: [SEMANTIC_COLORS.reconciled],
+      color: [payHues.dailyDisbursed.primary],
       tooltip: {
         trigger: "axis",
         formatter: (params) => {
@@ -230,7 +257,8 @@ export default function BridgeDashboard() {
           smooth: 0.45,
           symbol: "circle",
           symbolSize: 7,
-          lineStyle: { width: 2.5 },
+          lineStyle: { width: 2.5, color: payHues.dailyDisbursed.primary },
+          itemStyle: { color: payHues.dailyDisbursed.accent },
           areaStyle: {
             color: {
               type: "linear",
@@ -239,8 +267,8 @@ export default function BridgeDashboard() {
               x2: 0,
               y2: 1,
               colorStops: [
-                { offset: 0, color: "rgba(23, 133, 89, 0.34)" },
-                { offset: 1, color: "rgba(23, 133, 89, 0.03)" },
+                { offset: 0, color: payHues.dailyDisbursed.areaTop },
+                { offset: 1, color: payHues.dailyDisbursed.areaBottom },
               ],
             },
           },
@@ -248,7 +276,7 @@ export default function BridgeDashboard() {
             ? {
                 symbolSize: [54, 42],
                 label: { fontSize: 9.5, color: "#ffffff", formatter: (p) => fmtUgx(p.value) },
-                itemStyle: { color: SEMANTIC_COLORS.entitled },
+                itemStyle: { color: payHues.dailyDisbursed.primary },
                 data: [{ name: "Peak", coord: [dailyPeak.day.slice(5), dailyPeak.total_amount], value: dailyPeak.total_amount }],
               }
             : undefined,
@@ -256,56 +284,89 @@ export default function BridgeDashboard() {
         },
       ],
     }),
-    [dailyItems, dailyPeak]
+    [dailyItems, dailyPeak, payHues]
   );
 
-  // 3. Amount by programme & cycle (Treemap — UGX cash only)
-  const treemapOption = useMemo(() => {
-    const palette = [
-      SEMANTIC_COLORS.reconciled,
-      SEMANTIC_COLORS.pending,
-      SEMANTIC_COLORS.failed,
-      SEMANTIC_COLORS.reversed,
-      SEMANTIC_COLORS.shipped,
-      SEMANTIC_COLORS.entitled,
-      SEMANTIC_COLORS.declared,
-    ];
-    return {
+  // 3. Amount by programme & cycle (2-ring Sunburst — Violet / Plum family)
+  const sunburstData = useMemo(() => {
+    const byProg = new Map();
+    const shades = payHues.programmeCycle.shades;
+    for (const it of progCycleItems) {
+      const prog = it.programme || "Programme";
+      if (!byProg.has(prog)) byProg.set(prog, []);
+      byProg.get(prog).push(it);
+    }
+    return Array.from(byProg.entries()).map(([prog, items], idx) => {
+      const baseColor = shades[idx % shades.length];
+      return {
+        name: prog.length > 14 ? `${prog.slice(0, 12)}…` : prog,
+        fullName: prog,
+        itemStyle: { color: baseColor },
+        children: items.map((c, cIdx) => ({
+          name: `C${cIdx + 1}`,
+          fullName: `${prog} · ${c.cycle_name}`,
+          value: c.amount_ugx || 0,
+          declared: c.declared?.value ?? 0,
+          itemStyle: { color: shades[(idx + cIdx + 1) % shades.length] },
+        })),
+      };
+    });
+  }, [progCycleItems, payHues]);
+
+  const sunburstOption = useMemo(
+    () => ({
       tooltip: {
         trigger: "item",
         formatter: (p) => {
           const d = p.data || {};
-          return `<b>${d.programme || ""}</b><br/>${d.name}: <b>${fmtUgx(d.value)} UGX</b><br/>Disbursements: <b>${d.declared ?? 0}</b>`;
+          const title = d.fullName || d.name || "";
+          return `<b>${title}</b><br/>Amount: <b>${fmtUgx(p.value)} UGX</b>${d.declared !== undefined ? `<br/>Disbursements: <b>${d.declared}</b>` : ""}`;
         },
       },
       series: [
         {
-          type: "treemap",
-          left: 4,
-          right: 4,
-          top: 4,
-          bottom: 4,
-          roam: false,
-          nodeClick: false,
-          breadcrumb: { show: false },
-          itemStyle: { borderColor: "#ffffff", borderWidth: 2, gapWidth: 2 },
-          label: { show: true, formatter: "{b}\n{c} UGX", fontSize: 10.5, color: "#ffffff" },
-          data: progCycleItems.map((it, idx) => ({
-            name: it.cycle_name,
-            programme: it.programme,
-            value: it.amount_ugx || 0,
-            declared: it.declared?.value ?? 0,
-            itemStyle: { color: palette[idx % palette.length] },
-          })),
+          type: "sunburst",
+          radius: ["18%", "92%"],
+          sort: undefined,
+          emphasis: { focus: "ancestor" },
+          itemStyle: { borderColor: "#ffffff", borderWidth: 2, borderRadius: 4 },
+          levels: [
+            {},
+            {
+              r0: "18%",
+              r: "56%",
+              label: { rotate: "tangential", fontSize: 9.5, color: "#ffffff", fontWeight: 600 },
+            },
+            {
+              r0: "58%",
+              r: "92%",
+              label: { align: "center", fontSize: 9.5, color: "#ffffff", fontWeight: 700 },
+            },
+          ],
+          data: sunburstData,
         },
       ],
-    };
-  }, [progCycleItems]);
+    }),
+    [sunburstData]
+  );
 
-  // 4. Bank Ledger (Debits vs Credits) — triangle / pyramid columns (pictorialBar)
+  const topCycleLegend = useMemo(
+    () =>
+      [...progCycleItems]
+        .sort((a, b) => (b.amount_ugx || 0) - (a.amount_ugx || 0))
+        .slice(0, 4)
+        .map((it, idx) => ({
+          ...it,
+          shortLabel: `C${idx + 1}`,
+          color: payHues.programmeCycle.shades[idx % payHues.programmeCycle.shades.length],
+        })),
+    [progCycleItems, payHues]
+  );
+
+  // 4. Bank Ledger (Debits vs Credits) — segmented LED / pyramid columns (Amber / Gold family)
   const ledgerOption = useMemo(
     () => ({
-      color: [SEMANTIC_COLORS.reconciled, SEMANTIC_COLORS.pending],
+      color: [payHues.bankLedger.credit, payHues.bankLedger.debit],
       tooltip: {
         trigger: "axis",
         formatter: (params) => {
@@ -332,7 +393,10 @@ export default function BridgeDashboard() {
         {
           name: "Amount (UGX)",
           type: "pictorialBar",
-          symbol: "path://M0,10 L10,10 L5,0 Z",
+          symbol: "roundRect",
+          symbolRepeat: true,
+          symbolSize: [34, 6],
+          symbolMargin: 3,
           barCategoryGap: "36%",
           label: {
             show: true,
@@ -344,20 +408,20 @@ export default function BridgeDashboard() {
           },
           data: ledgerItems.map((l, idx) => ({
             value: l.total_amount || 0,
-            itemStyle: { color: idx === 0 ? SEMANTIC_COLORS.reconciled : SEMANTIC_COLORS.pending },
+            itemStyle: { color: idx === 0 ? payHues.bankLedger.credit : payHues.bankLedger.debit },
           })),
         },
       ],
     }),
-    [ledgerItems]
+    [ledgerItems, payHues]
   );
 
-  // 5. Payments by region & settlement — pill progress bars with value knobs (incl. Not recorded)
+  // 5. Payments by region & settlement — pill progress bars with value knobs (Emerald Green family)
   const topSettlements = useMemo(() => regionItems.slice(0, 6), [regionItems]);
   const regionOption = useMemo(() => {
     const maxC = Math.max(1, ...topSettlements.map((r) => r.value ?? 0));
     return {
-      color: [SEMANTIC_COLORS.reconciled],
+      color: [payHues.byRegion.primary],
       tooltip: {
         trigger: "item",
         formatter: (p) => {
@@ -383,22 +447,22 @@ export default function BridgeDashboard() {
           barWidth: 10,
           showBackground: true,
           backgroundStyle: { color: "#EEF2F7", borderRadius: 5 },
-          itemStyle: { borderRadius: 5 },
+          itemStyle: { borderRadius: 5, color: payHues.byRegion.primary },
           data: topSettlements.map((r) => r.value ?? 0),
         },
         {
           name: "Knob",
           type: "scatter",
           symbolSize: 13,
-          itemStyle: { color: "#ffffff", borderColor: SEMANTIC_COLORS.reconciled, borderWidth: 3 },
+          itemStyle: { color: "#ffffff", borderColor: payHues.byRegion.accent, borderWidth: 3 },
           label: { show: true, position: "right", distance: 6, fontSize: 10.5, fontWeight: 700, color: PRIMARY_INK },
           data: topSettlements.map((r) => r.value ?? 0),
         },
       ],
     };
-  }, [topSettlements]);
+  }, [topSettlements, payHues]);
 
-  // 6. SPAR mapped details — two semi-circle arc gauges (mapping coverage & resolution success)
+  // 6. SPAR mapped details — two semi-circle arc gauges (Magenta / Rose family)
   const mapCovPct = Number(spar.mapping_coverage_pct?.value ?? 0);
   const resSucPct = Number(spar.resolution_success_pct?.value ?? 0);
 
@@ -432,23 +496,23 @@ export default function BridgeDashboard() {
   });
 
   const sparCovOption = useMemo(
-    () => makeSemiGauge("Mapping coverage", mapCovPct, SEMANTIC_COLORS.shipped),
-    [mapCovPct]
+    () => makeSemiGauge("Mapping coverage", mapCovPct, payHues.sparDetails.coverage),
+    [mapCovPct, payHues]
   );
   const sparResOption = useMemo(
-    () => makeSemiGauge("Resolution success", resSucPct, SEMANTIC_COLORS.reconciled),
-    [resSucPct]
+    () => makeSemiGauge("Resolution success", resSucPct, payHues.sparDetails.resolution),
+    [resSucPct, payHues]
   );
 
   const expandedModalConfig = useMemo(() => {
     if (!expandedPanel) return null;
     const map = {
       stage: {
-        title: "Payment Stage",
-        subtitle: `Current stage vs cumulative shipped (${fmtCell(k.shipped_to_bank)})`,
+        title: "Payment status",
+        subtitle: `Mutually exclusive status (sum = ${declaredTot}) vs cumulative shipped (${fmtCell(k.shipped_to_bank)})`,
         option: stageRadialOption,
-        columns: ["Current Stage", "Disbursements", "Amount (UGX)"],
-        rows: stageItems.map((s) => [formatCodeLabel(s.label || s.payment_stage), fmtCell(s), fmtUgx(s.total_amount)]),
+        columns: ["Payment Status", "Disbursements", "Amount (UGX)"],
+        rows: paymentStatusRows.map((s) => [s.label, s.value, fmtUgx(s.amount)]),
       },
       daily: {
         title: "Disbursed per Day (UGX)",
@@ -459,7 +523,7 @@ export default function BridgeDashboard() {
       progCycle: {
         title: "Amount by programme & cycle",
         subtitle: "Cash-only envelopes (UGX)",
-        option: treemapOption,
+        option: sunburstOption,
         columns: ["Programme", "Cycle", "Declared", "Amount (UGX)"],
         rows: progCycleItems.map((r) => [r.programme, r.cycle_name, fmtCell(r.declared), fmtUgx(r.amount_ugx)]),
       },
@@ -490,7 +554,7 @@ export default function BridgeDashboard() {
       },
     };
     return map[expandedPanel] || null;
-  }, [expandedPanel, k.shipped_to_bank, stageRadialOption, stageItems, dailyOption, dailyItems, treemapOption, progCycleItems, ledgerOption, ledgerItems, regionOption, regionItems, sparCovOption, spar]);
+  }, [expandedPanel, declaredTot, k.shipped_to_bank, stageRadialOption, paymentStatusRows, dailyOption, dailyItems, sunburstOption, progCycleItems, ledgerOption, ledgerItems, regionOption, regionItems, sparCovOption, spar]);
 
   const config = DASHBOARD_CONFIGS.bridge;
 
@@ -504,11 +568,6 @@ export default function BridgeDashboard() {
       onClearFilters={() => setFilters(INITIAL_FILTERS)}
       onRefresh={() => setRefreshTick((n) => n + 1)}
       kpiCards={kpiCards}
-      kpiNote={
-        <div className="ov-kpi-note" role="status">
-          Showing <strong>PBMS programme cycles</strong>; test envelopes excluded · Cash-only: commodity envelopes are excluded here; in-kind is on the Beneficiaries dashboard.
-        </div>
-      }
       expandedPanel={expandedModalConfig}
       onCloseExpanded={() => setExpandedPanel(null)}
       returnFocusRef={lastExpandBtnRef}
@@ -522,9 +581,9 @@ export default function BridgeDashboard() {
       )}
       panelsContent={
         <>
-          {/* 1. Payment Stage (concentric radial rings) */}
+          {/* 1. Payment status (concentric radial rings) */}
           <ChartPanel
-            title="Payment Stage"
+            title="Payment status"
             subtitle={`Cumulative shipped to bank: ${fmtCell(k.shipped_to_bank)}`}
             onExpand={(e) => openPanel("stage", e)}
           >
@@ -537,27 +596,16 @@ export default function BridgeDashboard() {
                 <div className="ov-legal-gauge">
                   <EChartCard title="" loading={false} isEmpty={false} option={stageRadialOption} />
                 </div>
-                <div className="ov-pill-legend">
-                  {stageItems.map((s) => {
-                    const stCode = s.label || s.payment_stage;
-                    return (
-                    <span className="ov-pill" key={stCode}>
-                      <span
-                        className="ov-pill-dot"
-                        style={{
-                          backgroundColor:
-                            stCode === "RECONCILED"
-                              ? SEMANTIC_COLORS.reconciled
-                              : stCode === "SENT_TO_BANK"
-                                ? SEMANTIC_COLORS.shipped
-                                : SEMANTIC_COLORS.failed,
-                        }}
-                      />
-                      <span>Current: {formatCodeLabel(stCode)}</span>
-                      <strong>{fmtCell(s)}</strong>
-                    </span>
-                    );
-                  })}
+                <div className="ov-status-legend">
+                  {paymentStatusRows.map((r) => (
+                    <div className="ov-status-row" key={r.key}>
+                      <span className="ov-status-left">
+                        <span className="ov-pill-dot" style={{ backgroundColor: r.color }} />
+                        <span title={r.label}>{r.label}</span>
+                      </span>
+                      <strong>{r.value}</strong>
+                    </div>
+                  ))}
                 </div>
               </div>
             )}
@@ -572,15 +620,35 @@ export default function BridgeDashboard() {
             headerAction={<ExpandBtn title="Disbursed per Day (UGX)" onClick={(e) => openPanel("daily", e)} />}
           />
 
-          {/* 3. Amount by programme & cycle (Treemap) */}
-          <EChartCard
+          {/* 3. Amount by programme & cycle (Sunburst + compact top segments legend) */}
+          <ChartPanel
             title="Amount by programme & cycle"
             subtitle="Cash-only UGX"
-            loading={loading}
-            isEmpty={!progCycleItems.length}
-            option={treemapOption}
-            headerAction={<ExpandBtn title="Amount by programme & cycle" onClick={(e) => openPanel("progCycle", e)} />}
-          />
+            onExpand={(e) => openPanel("progCycle", e)}
+          >
+            {loading ? (
+              <div className="empty-state" role="status">Loading…</div>
+            ) : !progCycleItems.length ? (
+              <div className="empty-state">No programme cycle amounts match filters.</div>
+            ) : (
+              <div className="ov-sunburst-wrap">
+                <div className="ov-sunburst-chart">
+                  <EChartCard title="" loading={false} isEmpty={false} option={sunburstOption} />
+                </div>
+                <div className="ov-sunburst-legend">
+                  {topCycleLegend.map((it, idx) => (
+                    <div className="ov-sunburst-item" key={`${it.programme}-${it.cycle_name}-${idx}`} title={`${it.programme} · ${it.cycle_name}: ${fmtUgx(it.amount_ugx)} UGX`}>
+                      <span className="ov-sunburst-item-name">
+                        <span className="ov-pill-dot" style={{ backgroundColor: it.color }} />
+                        <span>{it.shortLabel} · {it.programme}</span>
+                      </span>
+                      <strong>{fmtUgx(it.amount_ugx)}</strong>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </ChartPanel>
 
           {/* 4. Bank Ledger (triangle/pyramid pictorialBar) */}
           <EChartCard
@@ -616,17 +684,17 @@ export default function BridgeDashboard() {
                 </div>
                 <div className="ov-spar-chips">
                   <span className="ov-pill">
-                    <span className="ov-pill-dot" style={{ backgroundColor: SEMANTIC_COLORS.entitled }} />
+                    <span className="ov-pill-dot" style={{ backgroundColor: payHues.sparDetails.chip }} />
                     <span>Active SPAR</span>
                     <strong>{fmtCell(spar.active_mappings)}</strong>
                   </span>
                   <span className="ov-pill">
-                    <span className="ov-pill-dot" style={{ backgroundColor: SEMANTIC_COLORS.shipped }} />
+                    <span className="ov-pill-dot" style={{ backgroundColor: payHues.sparDetails.coverage }} />
                     <span>Mapped</span>
                     <strong>{fmtCell(spar.mapped_beneficiaries)} / {fmtCell(spar.entitled_beneficiaries)}</strong>
                   </span>
                   <span className="ov-pill">
-                    <span className="ov-pill-dot" style={{ backgroundColor: SEMANTIC_COLORS.reconciled }} />
+                    <span className="ov-pill-dot" style={{ backgroundColor: payHues.sparDetails.resolution }} />
                     <span>Resolved</span>
                     <strong>{fmtCell(spar.resolved_disbursements)} / {fmtCell(spar.total_disbursements)}</strong>
                   </span>
