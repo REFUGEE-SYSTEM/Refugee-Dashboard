@@ -22,6 +22,7 @@ class Settings:
         os.environ.get("SMALL_COUNT_THRESHOLD", os.environ.get("MIN_CELL_SIZE", "0"))
     )
     bridge_envelope_source: str = os.environ.get("BRIDGE_ENVELOPE_SOURCE", "pbms").strip().lower() or "pbms"
+    map_highlight_top_n: int = max(1, int(os.environ.get("MAP_HIGHLIGHT_TOP_N", "5")))
 
     @property
     def min_cell_size(self) -> int:

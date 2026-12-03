@@ -114,7 +114,7 @@ export const PANEL_HUES = {
     },
     ageGenderHeatmap: {
       family: "Violet / Purple",
-      scale: ["#F3E8FF", "#DDD6FE", "#A78BFA", "#7C3AED", "#5B21B6"],
+      scale: ["#F5F3FF", "#EDE9FE", "#DDD6FE", "#C4B5FD", "#A78BFA"],
       primary: "#6D28D9",
     },
     whyRejected: {

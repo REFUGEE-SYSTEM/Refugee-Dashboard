@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { DASHBOARD_CONFIGS } from "../config/dashboards.js";
 import { formatCodeLabel } from "../config/labels.js";
-import { AXIS_TEXT, CAT_PALETTE, GRID_LINE, PRIMARY_INK, SEMANTIC_COLORS } from "../config/paletteTokens.js";
+import { AXIS_TEXT, GRID_LINE, PANEL_HUES, PRIMARY_INK, SEMANTIC_COLORS } from "../config/paletteTokens.js";
 import { buildQuery, fetchJson, fmtCell, formatTimeHHMM, isSmallGroup } from "../utils/formatters.js";
 const INITIAL_FILTERS = {};
 import ChartPanel from "./shared/ChartPanel.jsx";
@@ -9,8 +9,7 @@ import DashboardShell from "./shared/DashboardShell.jsx";
 import EChartCard from "./EChartCard.jsx";
 import ExpandBtn from "./shared/ExpandBtn.jsx";
 import { SidebarSelect } from "./shared/DashboardSidebar.jsx";
-import UgandaDistrictMapCanvas from "./shared/UgandaDistrictMapCanvas.jsx";
-import { HIGHLIGHTED_DISTRICTS, MAP_NO_RECORDS_COLOR, MAP_OTHER_STEPS, getOtherStepColor } from "./UgandaMapCard.jsx";
+import UgandaDistrictMapCanvas, { MAP_NO_RECORDS_COLOR } from "./shared/UgandaDistrictMapCanvas.jsx";
 
 const BEN_NAME_MAP = {
   Kalanga: "Kalangala",
@@ -19,65 +18,75 @@ const BEN_NAME_MAP = {
   "Madi Okollo": "Madi-Okollo",
 };
 
-function shortProgLabel(name, idx) {
-  if (!name) return `P${idx + 1}`;
-  const words = name.trim().split(/\s+/);
-  if (words.length === 1) return name.slice(0, 10);
-  return words.map((w) => w[0]).join("").toUpperCase();
-}
-
-function getBenDistrictColor(district, val) {
-  const key = (district || "").toLowerCase();
-  const hd = HIGHLIGHTED_DISTRICTS.find(
-    (h) => h.name.toLowerCase() === key || h.displayName.toLowerCase() === key
-  );
-  if (hd) return hd.color;
-  return getOtherStepColor(val);
-}
-
 function BeneficiariesMap({ districtsData, loading, zoomedDistrict, onZoomDistrict, className = "ov-ben-map-box" }) {
   const items = districtsData?.items || [];
   const notRecorded = districtsData?.not_recorded_count?.value ?? 0;
-  const maxVal = useMemo(() => Math.max(1, ...items.map((i) => i.value ?? 0)), [items]);
+  const topN = Number(districtsData?.highlight_top_n ?? 5);
+  const mapHues = PANEL_HUES.beneficiaries.mapDistricts;
+
+  const withRecords = useMemo(
+    () => items.filter((i) => (i.value ?? 0) > 0 || i.suppressed),
+    [items]
+  );
+  const topDistricts = useMemo(
+    () =>
+      withRecords.slice(0, topN).map((item, idx) => ({
+        ...item,
+        color: mapHues.topHues[idx % mapHues.topHues.length],
+      })),
+    [withRecords, topN, mapHues]
+  );
+  const topColorByName = useMemo(() => {
+    const m = new Map();
+    for (const d of topDistricts) {
+      m.set(d.district.toLowerCase(), d.color);
+    }
+    return m;
+  }, [topDistricts]);
+  const otherDistrictsCount = Math.max(0, withRecords.length - topDistricts.length);
 
   const seriesData = useMemo(
     () =>
-      items
-        .filter((i) => (i.value ?? 0) > 0 || i.suppressed)
-        .map((i) => {
-          const val = i.suppressed ? 1 : (i.value ?? 0);
-          const isZoomed = Boolean(zoomedDistrict && zoomedDistrict.toLowerCase() === i.district.toLowerCase());
-          return {
-            name: i.district,
-            value: val,
-            rawValue: fmtCell(i),
-            region: formatCodeLabel(i.region),
-            received: fmtCell(i.received),
-            approved: fmtCell(i.approved),
-            pending: fmtCell(i.pending),
-            rejected: fmtCell(i.rejected),
-            settlements: (i.settlements || []).map(formatCodeLabel).join(", "),
-            hasRhino: (i.settlements || []).includes("RHINO_CAMP"),
-            selected: isZoomed,
-            itemStyle: {
-              areaColor: getBenDistrictColor(i.district, val),
-              borderColor: isZoomed ? "#173456" : "#ffffff",
-              borderWidth: isZoomed ? 2.5 : 1.5,
-            },
-            label: { show: false },
-          };
-        }),
-    [items, maxVal, zoomedDistrict]
+      withRecords.map((i) => {
+        const val = i.suppressed ? 1 : (i.value ?? 0);
+        const topColor = topColorByName.get(i.district.toLowerCase());
+        const isTop = Boolean(topColor);
+        const isZoomed = Boolean(isTop && zoomedDistrict && zoomedDistrict.toLowerCase() === i.district.toLowerCase());
+        return {
+          name: i.district,
+          value: val,
+          rawValue: fmtCell(i),
+          region: formatCodeLabel(i.region),
+          received: fmtCell(i.received),
+          approved: fmtCell(i.approved),
+          pending: fmtCell(i.pending),
+          rejected: fmtCell(i.rejected),
+          settlements: (i.settlements || []).map(formatCodeLabel).join(", "),
+          hasRhino: (i.settlements || []).includes("RHINO_CAMP"),
+          selected: isZoomed,
+          silent: !isTop,
+          itemStyle: {
+            areaColor: isTop ? topColor : mapHues.otherTint,
+            borderColor: isZoomed ? "#173456" : "#ffffff",
+            borderWidth: isZoomed ? 2.5 : 1.5,
+          },
+          emphasis: isTop
+            ? { label: { show: false }, itemStyle: { areaColor: topColor, borderColor: "#173456", borderWidth: 2 } }
+            : { disabled: true },
+          label: { show: false },
+        };
+      }),
+    [withRecords, topColorByName, zoomedDistrict, mapHues]
   );
 
   const zoomedItem = useMemo(
-    () => (zoomedDistrict ? items.find((i) => i.district.toLowerCase() === zoomedDistrict.toLowerCase()) : null),
-    [items, zoomedDistrict]
+    () => (zoomedDistrict ? topDistricts.find((i) => i.district.toLowerCase() === zoomedDistrict.toLowerCase()) : null),
+    [topDistricts, zoomedDistrict]
   );
 
   const tooltipFormatter = useCallback((params) => {
     const d = params.data;
-    if (!d) return "";
+    if (!d || d.silent) return "";
     const rhinoNote = d.hasRhino
       ? "<br/><i>Rhino Camp spans Madi-Okollo and Terego; shown under Madi-Okollo</i>"
       : "";
@@ -91,7 +100,7 @@ function BeneficiariesMap({ districtsData, loading, zoomedDistrict, onZoomDistri
 
   const handleDistrictClick = useCallback(
     (params) => {
-      if (!params?.data || !params?.name) return;
+      if (!params?.data || params.data.silent || !params?.name) return;
       onZoomDistrict((prev) => (prev && prev.toLowerCase() === params.name.toLowerCase() ? "" : params.name));
     },
     [onZoomDistrict]
@@ -109,6 +118,7 @@ function BeneficiariesMap({ districtsData, loading, zoomedDistrict, onZoomDistri
           zoomDistrict={zoomedDistrict}
           silentUnmatched={true}
           selectedMode={false}
+          showWaterBodies={true}
           loading={loading}
           className={className}
         />
@@ -134,25 +144,116 @@ function BeneficiariesMap({ districtsData, loading, zoomedDistrict, onZoomDistri
       </div>
       <div className="ov-ben-map-legend">
         <span className="ov-ben-scale">
-          {HIGHLIGHTED_DISTRICTS.slice(0, 4).map((hd) => (
-            <span key={hd.name} style={{ display: "inline-flex", alignItems: "center", gap: 3 }}>
-              <span style={{ width: 8, height: 8, borderRadius: 2, backgroundColor: hd.color }} />
-              <span>{hd.displayName}</span>
+          {topDistricts.map((td) => {
+            const active = Boolean(zoomedDistrict && zoomedDistrict.toLowerCase() === td.district.toLowerCase());
+            return (
+              <button
+                key={td.district}
+                type="button"
+                className={`ov-ben-chip${active ? " is-active" : ""}`}
+                onClick={() => onZoomDistrict(active ? "" : td.district)}
+                title={`Zoom to ${td.district} (${fmtCell(td)} beneficiaries)`}
+              >
+                <span style={{ width: 8, height: 8, borderRadius: 2, backgroundColor: td.color }} />
+                <span>{td.district}</span>
+              </button>
+            );
+          })}
+          {otherDistrictsCount > 0 && (
+            <span style={{ display: "inline-flex", alignItems: "center", gap: 3 }}>
+              <span style={{ width: 8, height: 8, borderRadius: 2, backgroundColor: mapHues.otherTint }} />
+              <span>Other districts: {otherDistrictsCount}</span>
             </span>
-          ))}
-          <span className="ov-ben-scale-bar" aria-hidden="true" title="Other districts with beneficiaries (1, 2, 3+)">
-            {MAP_OTHER_STEPS.map((c) => (
-              <span key={c} style={{ backgroundColor: c }} />
-            ))}
+          )}
+          <span style={{ display: "inline-flex", alignItems: "center", gap: 3 }}>
+            <span style={{ width: 8, height: 8, borderRadius: 2, backgroundColor: MAP_NO_RECORDS_COLOR, border: "1px solid #CBD5E1" }} />
+            <span>No records</span>
           </span>
-          <span>Other</span>
-          <span style={{ width: 8, height: 8, borderRadius: 2, backgroundColor: MAP_NO_RECORDS_COLOR, border: "1px solid #CBD5E1" }} />
-          <span>No records</span>
         </span>
         <span>
           Not recorded: <strong>{notRecorded}</strong>
         </span>
       </div>
+    </div>
+  );
+}
+
+function PaidPictogramArray({ received, notPaid, paidPct }) {
+  const hues = PANEL_HUES.beneficiaries.paidVsUnpaid;
+  const filledCount = Math.max(0, Math.min(100, Math.round(paidPct)));
+  return (
+    <div className="ov-picto-wrap">
+      <div className="ov-picto-head">
+        <span>Each icon ≈ 1% of beneficiaries</span>
+        <span className="ov-picto-pct">{paidPct}%</span>
+      </div>
+      <div className="ov-picto-grid" role="img" aria-label={`${paidPct}% paid (${fmtCell(received)} of ${Number(received?.value ?? 0) + Number(notPaid?.value ?? 0)})`}>
+        {Array.from({ length: 100 }, (_, i) => {
+          const isPaid = i < filledCount;
+          return (
+            <svg key={i} width="12" height="14" viewBox="0 0 12 14" aria-hidden="true">
+              <circle
+                cx="6"
+                cy="3.2"
+                r="2.2"
+                fill={isPaid ? hues.paid : hues.unpaidFill}
+                stroke={isPaid ? hues.paid : hues.unpaidStroke}
+                strokeWidth="0.9"
+              />
+              <path
+                d="M2 13 C2 9.4 3.6 7.5 6 7.5 C8.4 7.5 10 9.4 10 13 Z"
+                fill={isPaid ? hues.paid : hues.unpaidFill}
+                stroke={isPaid ? hues.paid : hues.unpaidStroke}
+                strokeWidth="0.9"
+              />
+            </svg>
+          );
+        })}
+      </div>
+      <div className="ov-pill-legend">
+        <span className="ov-pill">
+          <span className="ov-pill-dot" style={{ backgroundColor: hues.paid }} />
+          <span>Received payment</span>
+          <strong>{fmtCell(received)}</strong>
+        </span>
+        <span className="ov-pill">
+          <span className="ov-pill-dot" style={{ backgroundColor: hues.unpaidStroke }} />
+          <span>Not yet paid</span>
+          <strong>{fmtCell(notPaid)}</strong>
+        </span>
+      </div>
+    </div>
+  );
+}
+
+function InKindBulletList({ items }) {
+  const hues = PANEL_HUES.beneficiaries.inKind;
+  if (!items.length) {
+    return <div className="empty-state">No in-kind distributions recorded yet</div>;
+  }
+  return (
+    <div className="ov-bullet-list">
+      {items.map((it) => {
+        const entitled = Number(it.entitled_qty || 0);
+        const delivered = Number(it.delivered_qty || 0);
+        const scaleMax = Math.max(1, entitled, delivered) * 1.1;
+        const barPct = Math.min(100, (delivered / scaleMax) * 100);
+        const targetPct = Math.min(99, (entitled / scaleMax) * 100);
+        return (
+          <div className="ov-bullet-row" key={`${it.item_name}-${it.unit}`}>
+            <div className="ov-bullet-meta">
+              <strong>{formatCodeLabel(it.item_name)} ({it.unit})</strong>
+              <span>
+                Delivered <strong>{delivered.toLocaleString()}</strong> / Entitled <strong>{entitled.toLocaleString()} {it.unit}</strong>
+              </span>
+            </div>
+            <div className="ov-bullet-track" role="img" aria-label={`${formatCodeLabel(it.item_name)}: delivered ${delivered} of ${entitled} ${it.unit}`}>
+              <div className="ov-bullet-bar" style={{ width: `${barPct}%`, backgroundColor: hues.delivered }} />
+              <div className="ov-bullet-target" style={{ left: `${targetPct}%`, backgroundColor: hues.entitled }} title={`Entitled: ${entitled.toLocaleString()} ${it.unit}`} />
+            </div>
+          </div>
+        );
+      })}
     </div>
   );
 }
@@ -317,230 +418,161 @@ export default function PbmsDashboard() {
     [k, rejRate, covPct]
   );
 
-  // 2. Status by programme (stacked columns)
-  const progStackedOption = useMemo(
-    () => ({
-      color: [SEMANTIC_COLORS.reconciled, SEMANTIC_COLORS.entitled, SEMANTIC_COLORS.pending, SEMANTIC_COLORS.failed],
+  // 2. Status by programme (Sankey diagram — Indigo family for programmes + status accents)
+  const progSankeyOption = useMemo(() => {
+    const h = PANEL_HUES.beneficiaries.statusByProgramme;
+    const statusDefs = [
+      { key: "received", label: "Received", color: h.received },
+      { key: "approved", label: "Approved", color: h.approved },
+      { key: "pending", label: "Pending", color: h.pending },
+      { key: "rejected", label: "Rejected", color: h.rejected },
+    ];
+    const nodes = [];
+    const links = [];
+    const seenStatus = new Set();
+    progStatusItems.forEach((p, idx) => {
+      nodes.push({
+        name: p.programme,
+        itemStyle: { color: idx % 2 === 0 ? h.programme : h.programmeAlt },
+      });
+      for (const st of statusDefs) {
+        const val = p[st.key]?.value ?? 0;
+        if (val > 0) {
+          seenStatus.add(st.label);
+          links.push({ source: p.programme, target: st.label, value: val });
+        }
+      }
+    });
+    for (const st of statusDefs) {
+      if (seenStatus.has(st.label)) {
+        nodes.push({ name: st.label, itemStyle: { color: st.color } });
+      }
+    }
+    return {
       tooltip: {
-        trigger: "axis",
-        formatter: (params) => {
-          const idx = params?.[0]?.dataIndex ?? 0;
-          const p = progStatusItems[idx];
-          if (!p) return "";
-          return `<b>${p.programme}</b><br/>` + params.map((x) => `${x.marker}${x.seriesName}: <b>${x.value}</b>`).join("<br/>");
-        },
-      },
-      legend: { top: 0, right: 0, itemWidth: 9, itemHeight: 9, textStyle: { fontSize: 10, color: AXIS_TEXT } },
-      grid: { left: 30, right: 8, top: 26, bottom: 22 },
-      xAxis: {
-        type: "category",
-        data: progStatusItems.map((p, idx) => shortProgLabel(p.programme, idx)),
-        axisLine: { lineStyle: { color: GRID_LINE } },
-        axisLabel: { fontSize: 10.5, color: AXIS_TEXT, interval: 0 },
-      },
-      yAxis: {
-        type: "value",
-        splitNumber: 3,
-        minInterval: 1,
-        splitLine: { lineStyle: { color: GRID_LINE } },
-        axisLabel: { fontSize: 10.5, color: AXIS_TEXT },
+        trigger: "item",
+        formatter: (p) =>
+          p.dataType === "edge"
+            ? `<b>${p.data.source}</b> → <b>${p.data.target}</b>: <b>${p.data.value}</b>`
+            : `<b>${p.name}</b>: <b>${p.value}</b>`,
       },
       series: [
-        { name: "Received", type: "bar", stack: "status", barMaxWidth: 24, data: progStatusItems.map((p) => p.received?.value ?? 0) },
-        { name: "Approved", type: "bar", stack: "status", barMaxWidth: 24, data: progStatusItems.map((p) => p.approved?.value ?? 0) },
-        { name: "Pending", type: "bar", stack: "status", barMaxWidth: 24, data: progStatusItems.map((p) => p.pending?.value ?? 0) },
-        { name: "Rejected", type: "bar", stack: "status", barMaxWidth: 24, data: progStatusItems.map((p) => p.rejected?.value ?? 0) },
+        {
+          type: "sankey",
+          left: 6,
+          right: 80,
+          top: 8,
+          bottom: 8,
+          nodeWidth: 12,
+          nodeGap: 10,
+          emphasis: { focus: "adjacency" },
+          lineStyle: { color: "gradient", curveness: 0.45, opacity: 0.42 },
+          label: { fontSize: 10, color: PRIMARY_INK },
+          labelLayout: { hideOverlap: true },
+          data: nodes,
+          links,
+        },
       ],
-    }),
-    [progStatusItems]
-  );
+    };
+  }, [progStatusItems]);
 
-  // 3. Paid vs not yet paid (ring gauge)
+  // 3. Paid vs not yet paid (Pictogram / icon array)
   const recVal = paidData.received?.value ?? 0;
   const notPaidVal = paidData.not_paid?.value ?? 0;
   const paidTot = recVal + notPaidVal;
   const paidPct = paidTot > 0 ? Number(((recVal / paidTot) * 100).toFixed(1)) : 0;
 
-  const paidRingOption = useMemo(
-    () => ({
-      tooltip: {
-        trigger: "item",
-        formatter: () => `Received payment: ${fmtCell(paidData.received)}<br/>Not yet paid: ${fmtCell(paidData.not_paid)}`,
-      },
-      series: [
-        {
-          type: "gauge",
-          startAngle: 90,
-          endAngle: -270,
-          radius: "90%",
-          center: ["50%", "50%"],
-          pointer: { show: false },
-          progress: { show: true, roundCap: true, itemStyle: { color: SEMANTIC_COLORS.reconciled } },
-          axisLine: { lineStyle: { width: 12, color: [[1, GRID_LINE]] } },
-          splitLine: { show: false },
-          axisTick: { show: false },
-          axisLabel: { show: false },
-          data: [{ value: paidPct, name: "Paid" }],
-          title: { fontSize: 10.5, color: AXIS_TEXT, offsetCenter: [0, "34%"] },
-          detail: {
-            valueAnimation: false,
-            offsetCenter: [0, "-10%"],
-            fontSize: 16,
-            fontWeight: 700,
-            color: PRIMARY_INK,
-            formatter: "{value}%",
-          },
-        },
-      ],
-    }),
-    [paidPct, paidData]
-  );
-
-  // 4. Age & gender profile (population pyramid)
-  const pyramidOption = useMemo(() => {
-    const maxSide = Math.max(1, ...pyramidItems.flatMap((r) => [r.female?.value ?? 0, r.male?.value ?? 0]));
+  // 4. Age & gender profile (Heatmap matrix — Violet / Purple family, swapped from Radar used on :8481)
+  const ageGenderHeatmapOption = useMemo(() => {
+    const ageCols = pyramidItems.map((r) => r.age_group);
+    const genders = ["Female", "Male"];
+    const cells = [];
+    let maxCell = 1;
+    pyramidItems.forEach((r, xIdx) => {
+      const fVal = r.female?.value ?? 0;
+      const mVal = r.male?.value ?? 0;
+      maxCell = Math.max(maxCell, fVal, mVal);
+      cells.push([xIdx, 0, fVal]);
+      cells.push([xIdx, 1, mVal]);
+    });
     return {
-      color: [CAT_PALETTE[3], CAT_PALETTE[0]],
       tooltip: {
-        trigger: "axis",
-        axisPointer: { type: "shadow" },
-        formatter: (params) => {
-          const ag = params?.[0]?.axisValue || "";
-          return `<b>Age ${ag}</b><br/>` + params.map((x) => `${x.marker}${x.seriesName}: <b>${Math.abs(x.value)}</b>`).join("<br/>");
-        },
-      },
-      legend: { top: 0, right: 0, itemWidth: 10, itemHeight: 10, textStyle: { fontSize: 10.5, color: AXIS_TEXT } },
-      grid: { left: 42, right: 12, top: 24, bottom: 20 },
-      xAxis: {
-        type: "value",
-        min: -maxSide,
-        max: maxSide,
-        splitNumber: 4,
-        splitLine: { lineStyle: { color: GRID_LINE } },
-        axisLabel: { fontSize: 10.5, color: AXIS_TEXT, formatter: (v) => Math.abs(v) },
-      },
-      yAxis: {
-        type: "category",
-        data: pyramidItems.map((r) => r.age_group),
-        axisLine: { lineStyle: { color: GRID_LINE } },
-        axisLabel: { fontSize: 10.5, color: AXIS_TEXT },
-      },
-      series: [
-        { name: "Female", type: "bar", stack: "pop", barMaxWidth: 12, data: pyramidItems.map((r) => -(r.female?.value ?? 0)) },
-        { name: "Male", type: "bar", stack: "pop", barMaxWidth: 12, data: pyramidItems.map((r) => r.male?.value ?? 0) },
-      ],
-    };
-  }, [pyramidItems]);
-
-  // 5. Why rejected or failed (thin progress bars)
-  const failureOption = useMemo(() => {
-    const maxV = Math.max(1, ...failureItems.map((f) => f.value ?? 0));
-    return {
-      color: [SEMANTIC_COLORS.reversed],
-      tooltip: {
-        trigger: "item",
+        position: "top",
         formatter: (p) => {
-          const item = failureItems[p.dataIndex];
-          return `<b>${p.name}</b><br/>List entries: <b>${p.value}</b><br/>${item?.what_it_means || ""}`;
+          const [xIdx, yIdx, val] = p.value || [];
+          return `<b>${genders[yIdx]} · Age ${ageCols[xIdx]}</b><br/>Beneficiaries: <b>${val}</b>`;
         },
       },
-      grid: { left: 175, right: 30, top: 8, bottom: 8 },
-      xAxis: { type: "value", max: maxV, show: false },
-      yAxis: {
-        type: "category",
-        inverse: true,
-        data: failureItems.map((f) => f.reason),
-        axisLine: { show: false },
-        axisTick: { show: false },
-        axisLabel: { fontSize: 10.5, color: PRIMARY_INK, width: 165, overflow: "truncate" },
-      },
-      series: [
-        {
-          type: "bar",
-          barWidth: 9,
-          showBackground: true,
-          backgroundStyle: { color: "#F1F5F9", borderRadius: 5 },
-          itemStyle: { borderRadius: 5 },
-          label: { show: true, position: "right", fontSize: 10.5, fontWeight: 700, color: PRIMARY_INK },
-          data: failureItems.map((f) => f.value ?? 0),
-        },
-      ],
-    };
-  }, [failureItems]);
-
-  // 6. In-kind distribution (lollipop / dot-and-line chart; never mix units)
-  const inKindOption = useMemo(() => {
-    const maxQty = Math.max(1, ...inKindItems.map((x) => Math.max(x.entitled_qty || 0, x.delivered_qty || 0)));
-    const labels = inKindItems.map((x) => `${formatCodeLabel(x.item_name)} (${x.unit})`);
-    return {
-      color: [SEMANTIC_COLORS.entitled, SEMANTIC_COLORS.reconciled],
-      tooltip: {
-        trigger: "axis",
-        formatter: (params) => {
-          const idx = params?.[0]?.dataIndex ?? 0;
-          const it = inKindItems[idx];
-          if (!it) return "";
-          return (
-            `<b>${formatCodeLabel(it.item_name)}</b><br/>` +
-            `Entitled: <b>${Number(it.entitled_qty || 0).toLocaleString()} ${it.unit}</b><br/>` +
-            `Delivered: <b>${Number(it.delivered_qty || 0).toLocaleString()} ${it.unit}</b><br/>` +
-            `Beneficiaries: <b>${fmtCell(it.beneficiaries)}</b>`
-          );
-        },
-      },
-      legend: { top: 0, right: 0, itemWidth: 10, itemHeight: 10, textStyle: { fontSize: 10, color: AXIS_TEXT } },
-      grid: { left: 118, right: 48, top: 24, bottom: 16 },
+      grid: { left: 48, right: 10, top: 10, bottom: 26 },
       xAxis: {
-        type: "value",
-        max: Math.ceil(maxQty * 1.15),
-        splitNumber: 3,
-        splitLine: { lineStyle: { color: GRID_LINE } },
+        type: "category",
+        data: ageCols,
+        axisLine: { lineStyle: { color: GRID_LINE } },
         axisLabel: { fontSize: 10, color: AXIS_TEXT },
       },
       yAxis: {
         type: "category",
-        inverse: true,
-        data: labels,
+        data: genders,
         axisLine: { lineStyle: { color: GRID_LINE } },
-        axisTick: { show: false },
-        axisLabel: { fontSize: 10.5, color: PRIMARY_INK, width: 110, overflow: "truncate" },
+        axisLabel: { fontSize: 10.5, color: PRIMARY_INK },
+      },
+      visualMap: {
+        min: 0,
+        max: maxCell,
+        show: false,
+        inRange: { color: PANEL_HUES.beneficiaries.ageGenderHeatmap.scale },
       },
       series: [
         {
-          name: "Entitled stem",
-          type: "bar",
-          barWidth: 2,
-          silent: true,
-          tooltip: { show: false },
-          itemStyle: { color: "#CBD5E1" },
-          data: inKindItems.map((x) => x.entitled_qty || 0),
-        },
-        {
-          name: "Entitled",
-          type: "scatter",
-          symbolSize: 10,
-          data: inKindItems.map((x) => x.entitled_qty || 0),
-        },
-        {
-          name: "Delivered",
-          type: "scatter",
-          symbolSize: 10,
-          label: {
-            show: true,
-            position: "top",
-            distance: 6,
-            fontSize: 10,
-            color: PRIMARY_INK,
-            formatter: (p) => {
-              const it = inKindItems[p.dataIndex];
-              return it ? `${Number(p.value || 0).toLocaleString()} ${it.unit}` : p.value;
-            },
-          },
-          data: inKindItems.map((x) => x.delivered_qty || 0),
+          type: "heatmap",
+          data: cells,
+          label: { show: true, fontSize: 10.5, fontWeight: 700, color: PRIMARY_INK },
+          itemStyle: { borderColor: "#ffffff", borderWidth: 2, borderRadius: 4 },
         },
       ],
     };
-  }, [inKindItems]);
+  }, [pyramidItems]);
+
+  // 5. Why rejected or failed (Nightingale rose — Crimson / Rose-Red family)
+  const failureRoseData = useMemo(
+    () =>
+      failureItems.map((f, idx) => ({
+        name: f.reason,
+        value: f.value ?? 0,
+        what_it_means: f.what_it_means,
+        color: PANEL_HUES.beneficiaries.whyRejected.shades[idx % PANEL_HUES.beneficiaries.whyRejected.shades.length],
+      })),
+    [failureItems]
+  );
+
+  const failureRoseOption = useMemo(
+    () => ({
+      tooltip: {
+        trigger: "item",
+        formatter: (p) => {
+          const item = failureRoseData[p.dataIndex];
+          return `<b>${p.name}</b><br/>List entries: <b>${p.value}</b><br/>${item?.what_it_means || ""}`;
+        },
+      },
+      series: [
+        {
+          type: "pie",
+          roseType: "area",
+          radius: ["16%", "84%"],
+          center: ["50%", "52%"],
+          itemStyle: { borderRadius: 4, borderColor: "#ffffff", borderWidth: 1.5 },
+          label: { show: false },
+          labelLine: { show: false },
+          data: failureRoseData.map((d) => ({
+            name: d.name,
+            value: d.value,
+            itemStyle: { color: d.color },
+          })),
+        },
+      ],
+    }),
+    [failureRoseData]
+  );
 
   const expandedModalConfig = useMemo(() => {
     if (!expandedPanel) return null;
@@ -548,13 +580,13 @@ export default function PbmsDashboard() {
       statusProg: {
         title: "Status by programme",
         subtitle: "Exclusive status per programme; programme totals can exceed Beneficiaries",
-        option: progStackedOption,
+        option: progSankeyOption,
         columns: ["Programme", "Received", "Approved", "Pending", "Rejected", "Total"],
         rows: progStatusItems.map((p) => [p.programme, fmtCell(p.received), fmtCell(p.approved), fmtCell(p.pending), fmtCell(p.rejected), fmtCell(p.total)]),
       },
       paid: {
         title: "Paid vs not yet paid",
-        option: paidRingOption,
+        customBody: <PaidPictogramArray received={paidData.received} notPaid={paidData.not_paid} paidPct={paidPct} />,
         columns: ["Status", "People"],
         rows: [
           ["Received payment", fmtCell(paidData.received)],
@@ -564,7 +596,7 @@ export default function PbmsDashboard() {
       pyramid: {
         title: "Age & gender profile",
         subtitle: "Beneficiaries by age group and gender",
-        option: pyramidOption,
+        option: ageGenderHeatmapOption,
         columns: ["Age group", "Female", "Male"],
         rows: pyramidItems.map((r) => [r.age_group, fmtCell(r.female), fmtCell(r.male)]),
       },
@@ -601,7 +633,7 @@ export default function PbmsDashboard() {
       failures: {
         title: "Why rejected or failed",
         subtitle: "List entries (approval rejected, eligibility or envelope failed)",
-        option: failureItems.length ? failureOption : null,
+        option: failureItems.length ? failureRoseOption : null,
         columns: ["Category", "What it means", "List entries"],
         rows: failureItems.length
           ? failureItems.map((f) => [f.reason, f.what_it_means, fmtCell(f)])
@@ -610,7 +642,7 @@ export default function PbmsDashboard() {
       inKind: {
         title: "In-kind distribution",
         subtitle: "Commodity items (never mixed with UGX cash or across units)",
-        option: inKindItems.length ? inKindOption : null,
+        customBody: <InKindBulletList items={inKindItems} />,
         columns: ["Programme", "Cycle", "Item", "Unit", "Entitled", "Delivered", "Beneficiaries"],
         rows: inKindByCycle.length
           ? inKindByCycle.map((r) => [
@@ -626,7 +658,7 @@ export default function PbmsDashboard() {
       },
     };
     return map[expandedPanel] || null;
-  }, [expandedPanel, progStackedOption, progStatusItems, paidRingOption, paidData, pyramidOption, pyramidItems, distData, loading, zoomedDistrict, failureItems, failureOption, inKindItems, inKindOption, inKindByCycle]);
+  }, [expandedPanel, progSankeyOption, progStatusItems, paidData, paidPct, ageGenderHeatmapOption, pyramidItems, distData, loading, zoomedDistrict, failureItems, failureRoseOption, inKindItems, inKindByCycle]);
 
   const config = DASHBOARD_CONFIGS.pbms;
 
@@ -673,11 +705,11 @@ export default function PbmsDashboard() {
       )}
       panelsContent={
         <>
-          {/* Row 1 (6 + 3 + 3 cols): Map + Status by programme + Paid vs not yet paid */}
+          {/* Left Portrait Map (4 cols x 2 rows) */}
           <ChartPanel
             title="Beneficiaries by district"
             subtitle="Rhino Camp spans Madi-Okollo and Terego; shown under Madi-Okollo"
-            className="ov-ben-span-6"
+            className="ov-ben-map-portrait"
             extraHeader={
               zoomedDistrict ? (
                 <button
@@ -699,20 +731,21 @@ export default function PbmsDashboard() {
             />
           </ChartPanel>
 
+          {/* Right Row 1 (3 + 2 + 3 cols): Sankey + Pictogram + Heatmap */}
           <EChartCard
             title="Status by programme"
             subtitle="Exclusive per programme; can sum > Beneficiaries"
-            className="ov-ben-span-3"
+            className="ov-ben-r1-a"
             loading={loading}
             isEmpty={!progStatusItems.length}
-            option={progStackedOption}
+            option={progSankeyOption}
             headerAction={<ExpandBtn title="Status by programme" onClick={(e) => openPanel("statusProg", e)} />}
           />
 
           <ChartPanel
             title="Paid vs not yet paid"
             subtitle="Share of beneficiaries paid"
-            className="ov-ben-span-3"
+            className="ov-ben-r1-b"
             onExpand={(e) => openPanel("paid", e)}
           >
             {loading ? (
@@ -720,58 +753,63 @@ export default function PbmsDashboard() {
             ) : !paidTot ? (
               <div className="empty-state">No beneficiaries match filters.</div>
             ) : (
-              <div className="ov-legal-wrap">
-                <div className="ov-legal-gauge">
-                  <EChartCard title="" loading={false} isEmpty={false} option={paidRingOption} />
+              <PaidPictogramArray received={paidData.received} notPaid={paidData.not_paid} paidPct={paidPct} />
+            )}
+          </ChartPanel>
+
+          <EChartCard
+            title="Age & gender profile"
+            subtitle="Beneficiaries by age group and gender"
+            className="ov-ben-r1-c"
+            loading={loading}
+            isEmpty={!pyramidItems.length}
+            option={ageGenderHeatmapOption}
+            headerAction={<ExpandBtn title="Age & gender profile" onClick={(e) => openPanel("pyramid", e)} />}
+          />
+
+          {/* Right Row 2 (4 + 4 cols): Nightingale rose + In-kind bullet charts */}
+          <ChartPanel
+            title="Why rejected or failed"
+            subtitle="List entries (rejected / failed)"
+            className="ov-ben-r2-a"
+            onExpand={(e) => openPanel("failures", e)}
+          >
+            {loading ? (
+              <div className="empty-state" role="status">Loading…</div>
+            ) : !failureItems.length ? (
+              <div className="empty-state">No rejections or failures</div>
+            ) : (
+              <div className="ov-rose-wrap">
+                <div className="ov-rose-chart">
+                  <EChartCard title="" loading={false} isEmpty={false} option={failureRoseOption} />
                 </div>
-                <div className="ov-pill-legend">
-                  <span className="ov-pill">
-                    <span className="ov-pill-dot" style={{ backgroundColor: SEMANTIC_COLORS.reconciled }} />
-                    <span>Received payment</span>
-                    <strong>{fmtCell(paidData.received)}</strong>
-                  </span>
-                  <span className="ov-pill">
-                    <span className="ov-pill-dot" style={{ backgroundColor: SEMANTIC_COLORS.unknown }} />
-                    <span>Not yet paid</span>
-                    <strong>{fmtCell(paidData.not_paid)}</strong>
-                  </span>
+                <div className="ov-rose-legend">
+                  {failureRoseData.map((d) => (
+                    <div className="ov-rose-item" key={d.name} title={`${d.name}: ${d.what_it_means}`}>
+                      <span className="ov-rose-item-label">
+                        <span className="ov-pill-dot" style={{ backgroundColor: d.color }} />
+                        <span>{d.name}</span>
+                      </span>
+                      <strong>{d.value}</strong>
+                    </div>
+                  ))}
                 </div>
               </div>
             )}
           </ChartPanel>
 
-          {/* Row 2 (4 + 4 + 4 cols): Age & gender profile + Why rejected or failed + In-kind distribution */}
-          <EChartCard
-            title="Age & gender profile"
-            subtitle="Beneficiaries by age group and gender"
-            className="ov-ben-span-4"
-            loading={loading}
-            isEmpty={!pyramidItems.length}
-            option={pyramidOption}
-            headerAction={<ExpandBtn title="Age & gender profile" onClick={(e) => openPanel("pyramid", e)} />}
-          />
-
-          <EChartCard
-            title="Why rejected or failed"
-            subtitle="List entries (rejected / failed)"
-            className="ov-ben-span-4"
-            loading={loading}
-            isEmpty={!failureItems.length}
-            emptyText="No rejections or failures"
-            option={failureOption}
-            headerAction={<ExpandBtn title="Why rejected or failed" onClick={(e) => openPanel("failures", e)} />}
-          />
-
-          <EChartCard
+          <ChartPanel
             title="In-kind distribution"
             subtitle="Commodity items (separate from UGX)"
-            className="ov-ben-span-4"
-            loading={loading}
-            isEmpty={!inKindItems.length}
-            emptyText="No in-kind distributions recorded yet"
-            option={inKindOption}
-            headerAction={<ExpandBtn title="In-kind distribution" onClick={(e) => openPanel("inKind", e)} />}
-          />
+            className="ov-ben-r2-b"
+            onExpand={(e) => openPanel("inKind", e)}
+          >
+            {loading ? (
+              <div className="empty-state" role="status">Loading…</div>
+            ) : (
+              <InKindBulletList items={inKindItems} />
+            )}
+          </ChartPanel>
         </>
       }
     />

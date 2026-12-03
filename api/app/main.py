@@ -1269,6 +1269,7 @@ def pbms_beneficiaries_summary(
             "total_count": suppress_count(ben_cnt, m),
             "matched_count": suppress_count(matched_cnt, m),
             "not_recorded_count": suppress_count(not_recorded_cnt, m),
+            "highlight_top_n": settings.map_highlight_top_n,
             "items": dist_items,
             "unmapped": unmapped_items,
         },
