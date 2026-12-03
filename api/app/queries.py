@@ -688,7 +688,9 @@ def age_group_from_birth_date(birth_date: Any, today: Any = None) -> str:
         return "18-59"
     return "60+"
 
-\n\ndef mask_functional_id(func_id: Optional[str]) -> str:
+
+
+def mask_functional_id(func_id: Optional[str]) -> str:
     """Mask a functional identifier while retaining only its final four characters.
 
     The raw identifier must never be returned to dashboard clients or included in
