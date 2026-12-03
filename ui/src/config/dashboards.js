@@ -38,7 +38,7 @@ export const DASHBOARD_CONFIGS = {
     chartTypes: [
       { id: "beneficiaries_map", chartType: "map" },
       { id: "status_by_programme", chartType: "sankey" },
-      { id: "paid_vs_unpaid", chartType: "pictogram-array" },
+      { id: "paid_vs_unpaid", chartType: "liquid-fill" },
       { id: "age_gender_profile", chartType: "heatmap" },
       { id: "why_rejected", chartType: "rose" },
       { id: "in_kind", chartType: "bullet" },

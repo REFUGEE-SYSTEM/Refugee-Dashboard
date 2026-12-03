@@ -8,6 +8,7 @@ export const UGANDA_MAP_WITH_WATER_NAME = "uganda-districts-water";
 
 let registeredUganda = false;
 let registeredUgandaWithWater = false;
+let cachedRawGeojson = null;
 let cachedBboxes = {};
 
 function collectCoords(coords, acc) {
@@ -52,6 +53,7 @@ export default function UgandaDistrictMapCanvas({
   tooltipFormatter,
   onDistrictClick,
   zoomDistrict = "",
+  isolateDistrict = "",
   silentUnmatched = false,
   selectedMode = "single",
   emphasisColor = "#fcdc04",
@@ -78,6 +80,7 @@ export default function UgandaDistrictMapCanvas({
       })
       .then((geojson) => {
         if (cancelled) return;
+        cachedRawGeojson = geojson;
         const cleaned = {
           ...geojson,
           features: (geojson.features || []).filter((f) => f?.properties?.name !== "Lake Victoria"),
@@ -116,8 +119,29 @@ export default function UgandaDistrictMapCanvas({
       typeof window.matchMedia === "function" &&
       window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
+    let mapName = showWaterBodies ? UGANDA_MAP_WITH_WATER_NAME : UGANDA_MAP_NAME;
     let zoomOpts = { layoutCenter: ["50%", "50%"], layoutSize: "96%", zoom: 1 };
-    if (zoomDistrict) {
+
+    if (isolateDistrict && cachedRawGeojson) {
+      const targetLower = isolateDistrict.toLowerCase();
+      const matchedFeat = (cachedRawGeojson.features || []).find((f) => {
+        const raw = (f?.properties?.name || "").toLowerCase();
+        const mapped = (nameMap && f?.properties?.name && nameMap[f.properties.name] ? nameMap[f.properties.name] : "").toLowerCase();
+        return raw === targetLower || mapped === targetLower;
+      });
+      if (matchedFeat) {
+        const slug = targetLower.replace(/[^a-z0-9]+/g, "-");
+        const isoMapName = `uganda-district-isolated-${slug}`;
+        if (!echarts.getMap(isoMapName)) {
+          echarts.registerMap(isoMapName, {
+            type: "FeatureCollection",
+            features: [matchedFeat],
+          });
+        }
+        mapName = isoMapName;
+        zoomOpts = { layoutCenter: ["50%", "50%"], layoutSize: "84%", zoom: 1 };
+      }
+    } else if (zoomDistrict) {
       const box = cachedBboxes[zoomDistrict.toLowerCase()];
       if (box) {
         // Uganda spans roughly 5.6 deg lon x 5.7 deg lat; compute zoom from district bbox so it fills >=60% of map panel
@@ -129,36 +153,16 @@ export default function UgandaDistrictMapCanvas({
       }
     }
 
-    const finalSeriesData = showWaterBodies
-      ? [
-          ...seriesData,
-          {
-            name: "Lake Victoria",
-            silent: true,
-            itemStyle: { areaColor: "#D6ECF8", borderColor: "#93C5FD", borderWidth: 1 },
-            label: {
-              show: true,
-              formatter: "Lake Victoria",
-              fontStyle: "italic",
-              fontSize: 10,
-              color: "#1E40AF",
-            },
-            emphasis: { disabled: true },
-            select: { disabled: true },
-          },
-        ]
-      : seriesData;
-
     const baseSeries = {
       name: seriesName,
       type: "map",
-      map: showWaterBodies ? UGANDA_MAP_WITH_WATER_NAME : UGANDA_MAP_NAME,
+      map: mapName,
       ...(nameMap ? { nameMap } : {}),
       roam: false,
       ...zoomOpts,
       selectedMode,
       emphasis: {
-        label: { show: false },
+        label: { show: Boolean(isolateDistrict) },
         itemStyle: { areaColor: emphasisColor, borderColor: "#173456", borderWidth: 1.5 },
       },
       select: {
@@ -171,7 +175,7 @@ export default function UgandaDistrictMapCanvas({
         borderWidth: 1.5,
       },
       ...(silentUnmatched ? { silent: true } : {}),
-      data: finalSeriesData,
+      data: seriesData,
     };
 
     chart.setOption({
@@ -223,7 +227,7 @@ export default function UgandaDistrictMapCanvas({
       window.removeEventListener("ov:sidebar-settled", onSidebarSettled);
       chart.dispose();
     };
-  }, [geoReady, seriesName, seriesData, nameMap, tooltipFormatter, onDistrictClick, zoomDistrict, silentUnmatched, selectedMode, emphasisColor, showWaterBodies, loading]);
+  }, [geoReady, seriesName, seriesData, nameMap, tooltipFormatter, onDistrictClick, zoomDistrict, isolateDistrict, silentUnmatched, selectedMode, emphasisColor, showWaterBodies, loading]);
 
   if (geoError) {
     return <div className="ov-empty" role="alert">Map boundary load failed: {geoError}</div>;

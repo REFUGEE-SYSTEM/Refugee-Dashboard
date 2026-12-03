@@ -45,53 +45,69 @@ function BeneficiariesMap({ districtsData, loading, zoomedDistrict, onZoomDistri
   }, [topDistricts]);
   const otherDistrictsCount = Math.max(0, withRecords.length - topDistricts.length);
 
-  const seriesData = useMemo(
-    () =>
-      withRecords.map((i) => {
-        const val = i.suppressed ? 1 : (i.value ?? 0);
-        const topColor = topColorByName.get(i.district.toLowerCase());
-        const isTop = Boolean(topColor);
-        const isZoomed = Boolean(isTop && zoomedDistrict && zoomedDistrict.toLowerCase() === i.district.toLowerCase());
-        return {
-          name: i.district,
-          value: val,
-          rawValue: fmtCell(i),
-          region: formatCodeLabel(i.region),
-          received: fmtCell(i.received),
-          approved: fmtCell(i.approved),
-          pending: fmtCell(i.pending),
-          rejected: fmtCell(i.rejected),
-          settlements: (i.settlements || []).map(formatCodeLabel).join(", "),
-          hasRhino: (i.settlements || []).includes("RHINO_CAMP"),
-          selected: isZoomed,
-          silent: !isTop,
-          itemStyle: {
-            areaColor: isTop ? topColor : mapHues.otherTint,
-            borderColor: isZoomed ? "#173456" : "#ffffff",
-            borderWidth: isZoomed ? 2.5 : 1.5,
-          },
-          emphasis: isTop
-            ? { label: { show: false }, itemStyle: { areaColor: topColor, borderColor: "#173456", borderWidth: 2 } }
-            : { disabled: true },
-          label: { show: false },
-        };
-      }),
-    [withRecords, topColorByName, zoomedDistrict, mapHues]
-  );
+  const seriesData = useMemo(() => {
+    const out = withRecords.map((i) => {
+      const val = i.suppressed ? 1 : (i.value ?? 0);
+      const topColor = topColorByName.get(i.district.toLowerCase());
+      const isTop = Boolean(topColor);
+      const isSelected = Boolean(zoomedDistrict && zoomedDistrict.toLowerCase() === i.district.toLowerCase());
+      const areaColor = isTop ? topColor : mapHues.otherTint;
+      return {
+        name: i.district,
+        value: val,
+        rawValue: fmtCell(i),
+        region: formatCodeLabel(i.region),
+        received: fmtCell(i.received),
+        approved: fmtCell(i.approved),
+        pending: fmtCell(i.pending),
+        rejected: fmtCell(i.rejected),
+        settlements: (i.settlements || []).map(formatCodeLabel).join(", "),
+        hasRhino: (i.settlements || []).includes("RHINO_CAMP"),
+        selected: isSelected,
+        itemStyle: {
+          areaColor,
+          borderColor: isSelected ? "#173456" : "#ffffff",
+          borderWidth: isSelected ? 2 : 1.5,
+        },
+        emphasis: {
+          label: { show: isSelected },
+          itemStyle: { areaColor, borderColor: "#173456", borderWidth: 2 },
+        },
+        label: isSelected
+          ? { show: true, formatter: i.district, fontSize: 12, fontWeight: 700, color: "#ffffff", textBorderColor: "#173456", textBorderWidth: 2 }
+          : { show: false },
+      };
+    });
+    if (zoomedDistrict && !withRecords.some((i) => i.district.toLowerCase() === zoomedDistrict.toLowerCase())) {
+      out.push({
+        name: zoomedDistrict,
+        value: 0,
+        rawValue: "0",
+        selected: true,
+        itemStyle: { areaColor: MAP_NO_RECORDS_COLOR, borderColor: "#173456", borderWidth: 2 },
+        label: { show: true, formatter: zoomedDistrict, fontSize: 12, fontWeight: 700, color: "#173456" },
+      });
+    }
+    return out;
+  }, [withRecords, topColorByName, zoomedDistrict, mapHues]);
 
   const zoomedItem = useMemo(
-    () => (zoomedDistrict ? topDistricts.find((i) => i.district.toLowerCase() === zoomedDistrict.toLowerCase()) : null),
-    [topDistricts, zoomedDistrict]
+    () => (zoomedDistrict ? withRecords.find((i) => i.district.toLowerCase() === zoomedDistrict.toLowerCase()) : null),
+    [withRecords, zoomedDistrict]
   );
 
   const tooltipFormatter = useCallback((params) => {
+    const name = params?.name || "";
+    if (!name) return "";
     const d = params.data;
-    if (!d || d.silent) return "";
+    if (!d || d.rawValue === undefined || !Number.isFinite(Number(d.value)) || Number(d.value) === 0) {
+      return `<b>${name}</b><br/>No beneficiaries`;
+    }
     const rhinoNote = d.hasRhino
       ? "<br/><i>Rhino Camp spans Madi-Okollo and Terego; shown under Madi-Okollo</i>"
       : "";
     return (
-      `<b>${params.name}</b> (${d.region})<br/>` +
+      `<b>${name}</b> (${d.region})<br/>` +
       `Beneficiaries: <b>${d.rawValue}</b><br/>` +
       `Received: <b>${d.received}</b> · Approved: <b>${d.approved}</b> · Pending: <b>${d.pending}</b> · Rejected/failed: <b>${d.rejected}</b><br/>` +
       `Settlements: ${d.settlements}${rhinoNote}`
@@ -100,7 +116,7 @@ function BeneficiariesMap({ districtsData, loading, zoomedDistrict, onZoomDistri
 
   const handleDistrictClick = useCallback(
     (params) => {
-      if (!params?.data || params.data.silent || !params?.name) return;
+      if (!params?.name) return;
       onZoomDistrict((prev) => (prev && prev.toLowerCase() === params.name.toLowerCase() ? "" : params.name));
     },
     [onZoomDistrict]
@@ -115,30 +131,36 @@ function BeneficiariesMap({ districtsData, loading, zoomedDistrict, onZoomDistri
           nameMap={BEN_NAME_MAP}
           tooltipFormatter={tooltipFormatter}
           onDistrictClick={handleDistrictClick}
-          zoomDistrict={zoomedDistrict}
-          silentUnmatched={true}
+          isolateDistrict={zoomedDistrict}
+          silentUnmatched={false}
           selectedMode={false}
           showWaterBodies={true}
           loading={loading}
           className={className}
         />
-        {zoomedItem && (
-          <div className="ov-ben-zoom-card" role="region" aria-label={`Details for ${zoomedItem.district}`}>
+        {zoomedDistrict && (
+          <div className="ov-ben-zoom-card" role="region" aria-label={`Details for ${zoomedDistrict}`}>
             <div className="ov-ben-zoom-card-head">
-              <span>{zoomedItem.district} ({formatCodeLabel(zoomedItem.region)})</span>
+              <span>{zoomedItem ? `${zoomedItem.district} (${formatCodeLabel(zoomedItem.region)})` : zoomedDistrict}</span>
               <button
                 type="button"
                 className="ov-ben-reset-btn"
                 onClick={() => onZoomDistrict("")}
               >
-                Reset view
+                Back to all districts
               </button>
             </div>
-            <div>Beneficiaries: <strong>{fmtCell(zoomedItem)}</strong></div>
-            <div>
-              Received: <strong>{fmtCell(zoomedItem.received)}</strong> · Approved: <strong>{fmtCell(zoomedItem.approved)}</strong> · Pending: <strong>{fmtCell(zoomedItem.pending)}</strong> · Rejected: <strong>{fmtCell(zoomedItem.rejected)}</strong>
-            </div>
-            <div>Settlements: {(zoomedItem.settlements || []).map(formatCodeLabel).join(", ")}</div>
+            {zoomedItem ? (
+              <>
+                <div>Beneficiaries: <strong>{fmtCell(zoomedItem)}</strong></div>
+                <div>
+                  Received: <strong>{fmtCell(zoomedItem.received)}</strong> · Approved: <strong>{fmtCell(zoomedItem.approved)}</strong> · Pending: <strong>{fmtCell(zoomedItem.pending)}</strong> · Rejected: <strong>{fmtCell(zoomedItem.rejected)}</strong>
+                </div>
+                <div>Settlements: {(zoomedItem.settlements || []).map(formatCodeLabel).join(", ")}</div>
+              </>
+            ) : (
+              <div>No beneficiaries recorded</div>
+            )}
           </div>
         )}
       </div>
@@ -152,7 +174,7 @@ function BeneficiariesMap({ districtsData, loading, zoomedDistrict, onZoomDistri
                 type="button"
                 className={`ov-ben-chip${active ? " is-active" : ""}`}
                 onClick={() => onZoomDistrict(active ? "" : td.district)}
-                title={`Zoom to ${td.district} (${fmtCell(td)} beneficiaries)`}
+                title={`Select ${td.district} (${fmtCell(td)} beneficiaries)`}
               >
                 <span style={{ width: 8, height: 8, borderRadius: 2, backgroundColor: td.color }} />
                 <span>{td.district}</span>
@@ -178,37 +200,97 @@ function BeneficiariesMap({ districtsData, loading, zoomedDistrict, onZoomDistri
   );
 }
 
-function PaidPictogramArray({ received, notPaid, paidPct }) {
+function LiquidFillPaid({ received, notPaid, paidPct }) {
   const hues = PANEL_HUES.beneficiaries.paidVsUnpaid;
-  const filledCount = Math.max(0, Math.min(100, Math.round(paidPct)));
+  const [phase, setPhase] = useState(0);
+
+  useEffect(() => {
+    const reduceMotion =
+      typeof window !== "undefined" &&
+      typeof window.matchMedia === "function" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (reduceMotion) return;
+    let raf = null;
+    let last = performance.now();
+    const tick = (now) => {
+      const dt = (now - last) / 1000;
+      last = now;
+      setPhase((p) => (p + dt * 1.8) % (Math.PI * 2));
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => {
+      if (raf) cancelAnimationFrame(raf);
+    };
+  }, []);
+
+  const liquidOption = useMemo(() => {
+    const ratio = Math.max(0, Math.min(1, Number(paidPct || 0) / 100));
+    return {
+      tooltip: {
+        trigger: "item",
+        formatter: () => `Received payment: <b>${fmtCell(received)}</b><br/>Not yet paid: <b>${fmtCell(notPaid)}</b><br/>Share paid: <b>${paidPct}%</b>`,
+      },
+      series: [
+        {
+          type: "custom",
+          coordinateSystem: "none",
+          renderItem: (_params, api) => {
+            const w = api.getWidth();
+            const h = api.getHeight();
+            const r = Math.max(36, Math.min(w, h) * 0.43);
+            const cx = w / 2;
+            const cy = h / 2;
+            const waterTop = cy + r - 2 * r * ratio;
+            const amp = ratio > 0 && ratio < 1 ? 4.5 : 0;
+            const pts = [];
+            const steps = 28;
+            for (let i = 0; i <= steps; i++) {
+              const x = cx - r + (2 * r * i) / steps;
+              const y = waterTop + Math.sin((i / steps) * Math.PI * 2 + phase) * amp;
+              pts.push([x, y]);
+            }
+            pts.push([cx + r, cy + r + 4], [cx - r, cy + r + 4]);
+            return {
+              type: "group",
+              children: [
+                {
+                  type: "circle",
+                  shape: { cx, cy, r },
+                  style: { fill: "#F0F9FF", stroke: hues.paid, lineWidth: 3 },
+                },
+                {
+                  type: "polygon",
+                  shape: { points: pts },
+                  style: { fill: hues.paid, opacity: 0.88 },
+                  clipPath: { type: "circle", shape: { cx, cy, r: r - 2 } },
+                },
+                {
+                  type: "text",
+                  style: {
+                    text: `${paidPct}%`,
+                    x: cx,
+                    y: cy,
+                    textAlign: "center",
+                    textVerticalAlign: "middle",
+                    fontSize: 18,
+                    fontWeight: 800,
+                    fill: ratio > 0.55 ? "#FFFFFF" : PRIMARY_INK,
+                  },
+                },
+              ],
+            };
+          },
+          data: [paidPct],
+        },
+      ],
+    };
+  }, [paidPct, phase, hues, received, notPaid]);
+
   return (
-    <div className="ov-picto-wrap">
-      <div className="ov-picto-head">
-        <span>Each icon ≈ 1% of beneficiaries</span>
-        <span className="ov-picto-pct">{paidPct}%</span>
-      </div>
-      <div className="ov-picto-grid" role="img" aria-label={`${paidPct}% paid (${fmtCell(received)} of ${Number(received?.value ?? 0) + Number(notPaid?.value ?? 0)})`}>
-        {Array.from({ length: 100 }, (_, i) => {
-          const isPaid = i < filledCount;
-          return (
-            <svg key={i} width="12" height="14" viewBox="0 0 12 14" aria-hidden="true">
-              <circle
-                cx="6"
-                cy="3.2"
-                r="2.2"
-                fill={isPaid ? hues.paid : hues.unpaidFill}
-                stroke={isPaid ? hues.paid : hues.unpaidStroke}
-                strokeWidth="0.9"
-              />
-              <path
-                d="M2 13 C2 9.4 3.6 7.5 6 7.5 C8.4 7.5 10 9.4 10 13 Z"
-                fill={isPaid ? hues.paid : hues.unpaidFill}
-                stroke={isPaid ? hues.paid : hues.unpaidStroke}
-                strokeWidth="0.9"
-              />
-            </svg>
-          );
-        })}
+    <div className="ov-liquid-wrap">
+      <div className="ov-liquid-chart">
+        <EChartCard title="" loading={false} isEmpty={false} option={liquidOption} />
       </div>
       <div className="ov-pill-legend">
         <span className="ov-pill">
@@ -586,7 +668,7 @@ export default function PbmsDashboard() {
       },
       paid: {
         title: "Paid vs not yet paid",
-        customBody: <PaidPictogramArray received={paidData.received} notPaid={paidData.not_paid} paidPct={paidPct} />,
+        customBody: <LiquidFillPaid received={paidData.received} notPaid={paidData.not_paid} paidPct={paidPct} />,
         columns: ["Status", "People"],
         rows: [
           ["Received payment", fmtCell(paidData.received)],
@@ -717,7 +799,7 @@ export default function PbmsDashboard() {
                   className="ov-ben-reset-btn"
                   onClick={() => setZoomedDistrict("")}
                 >
-                  Reset view
+                  Back to all districts
                 </button>
               ) : null
             }
@@ -731,41 +813,40 @@ export default function PbmsDashboard() {
             />
           </ChartPanel>
 
-          {/* Right Row 1 (3 + 2 + 3 cols): Sankey + Pictogram + Heatmap */}
-          <EChartCard
-            title="Status by programme"
-            subtitle="Exclusive per programme; can sum > Beneficiaries"
-            className="ov-ben-r1-a"
-            loading={loading}
-            isEmpty={!progStatusItems.length}
-            option={progSankeyOption}
-            headerAction={<ExpandBtn title="Status by programme" onClick={(e) => openPanel("statusProg", e)} />}
-          />
+          {/* Right Row 1 (rebalanced 3 panels): Sankey + Liquid-fill + Heatmap */}
+          <div className="ov-ben-right-r1">
+            <EChartCard
+              title="Status by programme"
+              subtitle="Exclusive per programme; can sum > Beneficiaries"
+              loading={loading}
+              isEmpty={!progStatusItems.length}
+              option={progSankeyOption}
+              headerAction={<ExpandBtn title="Status by programme" onClick={(e) => openPanel("statusProg", e)} />}
+            />
 
-          <ChartPanel
-            title="Paid vs not yet paid"
-            subtitle="Share of beneficiaries paid"
-            className="ov-ben-r1-b"
-            onExpand={(e) => openPanel("paid", e)}
-          >
-            {loading ? (
-              <div className="empty-state" role="status">Loading…</div>
-            ) : !paidTot ? (
-              <div className="empty-state">No beneficiaries match filters.</div>
-            ) : (
-              <PaidPictogramArray received={paidData.received} notPaid={paidData.not_paid} paidPct={paidPct} />
-            )}
-          </ChartPanel>
+            <ChartPanel
+              title="Paid vs not yet paid"
+              subtitle="Share of beneficiaries paid"
+              onExpand={(e) => openPanel("paid", e)}
+            >
+              {loading ? (
+                <div className="empty-state" role="status">Loading…</div>
+              ) : !paidTot ? (
+                <div className="empty-state">No beneficiaries match filters.</div>
+              ) : (
+                <LiquidFillPaid received={paidData.received} notPaid={paidData.not_paid} paidPct={paidPct} />
+              )}
+            </ChartPanel>
 
-          <EChartCard
-            title="Age & gender profile"
-            subtitle="Beneficiaries by age group and gender"
-            className="ov-ben-r1-c"
-            loading={loading}
-            isEmpty={!pyramidItems.length}
-            option={ageGenderHeatmapOption}
-            headerAction={<ExpandBtn title="Age & gender profile" onClick={(e) => openPanel("pyramid", e)} />}
-          />
+            <EChartCard
+              title="Age & gender profile"
+              subtitle="Beneficiaries by age group and gender"
+              loading={loading}
+              isEmpty={!pyramidItems.length}
+              option={ageGenderHeatmapOption}
+              headerAction={<ExpandBtn title="Age & gender profile" onClick={(e) => openPanel("pyramid", e)} />}
+            />
+          </div>
 
           {/* Right Row 2 (4 + 4 cols): Nightingale rose + In-kind bullet charts */}
           <ChartPanel

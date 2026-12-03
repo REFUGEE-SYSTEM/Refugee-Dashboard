@@ -39,8 +39,10 @@ class TestUiHeaderLogo(unittest.TestCase):
             pbms_jsx = f.read()
         for removed in ("html2canvas", "Export CSV", "Screenshot", "handleBack"):
             self.assertNotIn(removed, pbms_jsx)
-        for marker in ("UgandaDistrictMapCanvas", 'type: "sankey"', 'type: "heatmap"', 'roseType: "area"', "PaidPictogramArray", "InKindBulletList", "showWaterBodies={true}"):
+        for marker in ("UgandaDistrictMapCanvas", 'type: "sankey"', 'type: "heatmap"', 'roseType: "area"', "LiquidFillPaid", "InKindBulletList", "showWaterBodies={true}", "Back to all districts", "No beneficiaries"):
             self.assertIn(marker, pbms_jsx)
+        self.assertNotIn("PaidPictogramArray", pbms_jsx)
+        self.assertNotIn("silentUnmatched={true}", pbms_jsx)
 
     def test_styles_css_defines_header_flag_and_clean_title(self):
         with open(os.path.join(ROOT, "ui", "src", "styles.css"), encoding="utf-8") as f:
