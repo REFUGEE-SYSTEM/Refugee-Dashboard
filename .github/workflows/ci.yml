@@ -1,0 +1,82 @@
+name: CI
+on:
+  push:
+    branches: [develop, "test/**"]
+  pull_request:
+    branches: [develop]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  # Give each workflow attempt its own group: never cancel a running CI run.
+  group: refugee-dashboard-ci-${{ github.run_id }}-${{ github.run_attempt }}
+  cancel-in-progress: false
+jobs:
+  api-and-ui:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Prepare environment for validation and cleanup
+        run: ./scripts/init-env.sh
+      - name: Install API dependencies
+        run: python -m pip install -r api/requirements.txt pillow
+      - name: API unit and contract tests
+        run: cd api && python -m unittest discover -s tests -v
+      - name: API syntax
+        run: python -m compileall -q api e2e
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install UI dependencies
+        working-directory: ui
+        run: npm install --no-audit --no-fund
+        timeout-minutes: 10
+      - name: UI state tests
+        working-directory: ui
+        run: node --test tests/*.test.mjs
+      - name: Production UI build
+        working-directory: ui
+        run: npm run build
+      - name: Shell syntax
+        run: bash -n scripts/*.sh
+      - name: Compose validation
+        run: |
+          cp .env.example .env
+          sed -i 's/^DASHBOARD_RO_PASSWORD=.*/DASHBOARD_RO_PASSWORD=ci-readonly-password/' .env
+          docker compose config --quiet
+      - name: Install Playwright browser runtime
+        run: |
+          python -m pip install playwright
+          python -m playwright install --with-deps chromium
+      - name: Build and start live dashboard stack
+        run: |
+          cp .env.example .env
+          sed -i 's/^DASHBOARD_RO_PASSWORD=.*/DASHBOARD_RO_PASSWORD=ci-readonly-password/' .env
+          docker compose up -d --build
+          for attempt in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:8480/ping >/dev/null \
+              && curl -fsS http://127.0.0.1:8481/healthz >/dev/null \
+              && curl -fsS http://127.0.0.1:8482/healthz >/dev/null \
+              && curl -fsS http://127.0.0.1:8483/healthz >/dev/null; then
+              exit 0
+            fi
+            sleep 5
+          done
+          docker compose ps
+          docker compose logs --no-color || true
+          exit 1
+        timeout-minutes: 20
+      - name: Browser E2E - Registry, PBMS and Bridge dashboards
+        run: python e2e/live_stack.py
+        timeout-minutes: 10
+      - name: Collect live stack logs on failure
+        if: failure()
+        run: docker compose logs --no-color
+      - name: Stop live dashboard stack
+        if: always()
+        run: docker compose down -v
