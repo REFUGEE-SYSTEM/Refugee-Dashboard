@@ -44,17 +44,32 @@ export function UgandaMapSectionLine() {
   );
 }
 
-export function UgandaMapLegend({ byDistrictLower, showCounts = LEGEND_COUNTS_PANEL, className = "" }) {
+export function UgandaMapLegend({
+  byDistrictLower,
+  showCounts = LEGEND_COUNTS_PANEL,
+  selectedDistrict = "",
+  onSelectDistrict,
+  className = "",
+}) {
   return (
     <ul className={`ov-map-legend ${className}`.trim()} aria-label="Map district legend">
       {HIGHLIGHTED_DISTRICTS.map((hd) => {
         const it = byDistrictLower[hd.name.toLowerCase()];
         const txt = it ? formatDistrictCount(it) : "0";
+        const isActive = Boolean(selectedDistrict && selectedDistrict.toLowerCase() === hd.name.toLowerCase());
         return (
-          <li key={hd.name} className="ov-map-leg-item">
-            <span className="ov-map-swatch" style={{ backgroundColor: hd.color }} />
-            <span className="ov-map-leg-name">{hd.displayName}</span>
-            {showCounts && <strong className="ov-map-leg-cnt">{txt}</strong>}
+          <li key={hd.name} className={`ov-map-leg-item${isActive ? " is-active" : ""}`}>
+            <button
+              type="button"
+              className={`ov-map-leg-btn${isActive ? " is-active" : ""}`}
+              onClick={() => onSelectDistrict && onSelectDistrict(hd.name)}
+              aria-pressed={isActive}
+              aria-label={`${hd.displayName}: ${txt} registered refugees`}
+            >
+              <span className="ov-map-swatch" style={{ backgroundColor: hd.color }} />
+              <span className="ov-map-leg-name">{hd.displayName}</span>
+              {showCounts && <strong className="ov-map-leg-cnt">{txt}</strong>}
+            </button>
           </li>
         );
       })}
@@ -132,7 +147,9 @@ export default function UgandaMapCard({
           borderColor: isSelected ? "#173456" : "#ffffff",
           borderWidth: isSelected ? 2.5 : 1.5,
         },
-        label: { show: false },
+        label: isSelected
+          ? { show: true, formatter: hd.displayName, fontSize: 12, fontWeight: 700, color: "#ffffff", textBorderColor: "#173456", textBorderWidth: 2 }
+          : { show: false },
       });
     });
 
@@ -153,19 +170,33 @@ export default function UgandaMapCard({
           borderColor: isSelected ? "#173456" : "#ffffff",
           borderWidth: isSelected ? 2.5 : 1.5,
         },
-        label: { show: false },
+        label: isSelected
+          ? { show: true, formatter: displayDistrictName(it.district), fontSize: 12, fontWeight: 700, color: "#173456" }
+          : { show: false },
       });
     });
+
+    if (selectedDistrict && !seen.has(selectedDistrict.toLowerCase())) {
+      out.push({
+        name: selectedDistrict,
+        value: 0,
+        rawText: "0",
+        selected: true,
+        itemStyle: { areaColor: MAP_NO_RECORDS_COLOR, borderColor: "#173456", borderWidth: 2 },
+        label: { show: true, formatter: displayDistrictName(selectedDistrict), fontSize: 12, fontWeight: 700, color: "#173456" },
+      });
+    }
     return out;
   }, [byDistrictLower, items, selectedDistrict]);
 
   const tooltipFormatter = useCallback((params) => {
-    const label = displayDistrictName(params.name);
+    const label = displayDistrictName(params?.name || "");
+    if (!label) return "";
     const d = params.data;
-    if (!d || d.value === undefined || Number.isNaN(d.value) || d.value === 0) {
-      return `${label}: 0`;
+    if (!d || !Number.isFinite(Number(d.value)) || Number(d.value) === 0) {
+      return `<b>${label}</b><br/>No refugees registered`;
     }
-    return `${label}: ${d.rawText ?? d.value}`;
+    return `<b>${label}</b><br/>Registered refugees: <b>${d.rawText ?? d.value}</b>`;
   }, []);
 
   const handleClick = useCallback(
@@ -187,16 +218,6 @@ export default function UgandaMapCard({
               </div>
             </div>
             <div className="ov-card-head-right">
-              {selectedDistrict && (
-                <button
-                  type="button"
-                  className="ov-chip-clear"
-                  onClick={() => onSelectDistrict("")}
-                  aria-label={`Clear district filter ${displayDistrictName(selectedDistrict)}`}
-                >
-                  {displayDistrictName(selectedDistrict)} ✕
-                </button>
-              )}
               {headerAction}
             </div>
           </div>
@@ -211,11 +232,22 @@ export default function UgandaMapCard({
           seriesData={seriesData}
           tooltipFormatter={tooltipFormatter}
           onDistrictClick={handleClick}
+          onBackgroundClick={() => onSelectDistrict("")}
+          isolateDistrict={selectedDistrict}
+          selectedMode={false}
           loading={loading}
           className="ov-map-box"
         />
+        {selectedDistrict && (
+          <div className="ov-map-hint">Click the district or press Esc to show all districts</div>
+        )}
         {!hideLegend && (
-          <UgandaMapLegend byDistrictLower={byDistrictLower} showCounts={showLegendCounts} />
+          <UgandaMapLegend
+            byDistrictLower={byDistrictLower}
+            showCounts={showLegendCounts}
+            selectedDistrict={selectedDistrict}
+            onSelectDistrict={onSelectDistrict}
+          />
         )}
       </div>
     </section>

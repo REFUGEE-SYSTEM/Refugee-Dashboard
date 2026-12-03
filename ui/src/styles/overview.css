@@ -1499,6 +1499,32 @@
   padding: 2px 0;
 }
 
+.ov-map-leg-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  padding: 0;
+  border: none;
+  background: transparent;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+  text-align: left;
+  border-radius: 4px;
+}
+
+.ov-map-leg-btn:focus-visible {
+  outline: 2px solid #2563eb;
+  outline-offset: 2px;
+}
+
+.ov-map-leg-btn.is-active .ov-map-leg-name {
+  font-weight: 700;
+  color: #173456;
+  text-decoration: underline;
+}
+
 /* ---------------- Stage H: Equal 3x2 Payments Grid & SPAR Gauges ---------------- */
 .ov-rows-grid.ov-pay-grid {
   grid-template-columns: repeat(3, minmax(0, 1fr));

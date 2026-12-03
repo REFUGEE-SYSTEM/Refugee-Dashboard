@@ -271,6 +271,9 @@ class TestUiHeaderLogo(unittest.TestCase):
             reg_map_jsx = f.read()
         self.assertIn("UgandaDistrictMapCanvas", pbms_jsx)
         self.assertIn("UgandaDistrictMapCanvas", reg_map_jsx)
+        for marker in ("isolateDistrict", "onBackgroundClick", "No refugees registered", "ov-map-leg-btn", "Click the district or press Esc to show all districts"):
+            self.assertIn(marker, reg_map_jsx)
+        self.assertNotIn("ov-chip-clear", reg_map_jsx)
         self.assertNotIn("Beneficiary journey", pbms_jsx)
         self.assertNotIn("/api/pbms/beneficiaries/list", pbms_jsx)
         self.assertNotIn('"Sex"', dash_js)

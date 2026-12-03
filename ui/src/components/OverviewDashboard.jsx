@@ -100,6 +100,16 @@ export default function OverviewDashboard() {
     }));
   }, []);
 
+  useEffect(() => {
+    const onKeyDown = (e) => {
+      if (e.key === "Escape" && filters.district && !expandedPanel) {
+        setFilters((prev) => ({ ...prev, district: "" }));
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [filters.district, expandedPanel]);
+
   const activeFilterCount = useMemo(
     () => Object.values(filters).filter((v) => v !== undefined && v !== null && v !== "").length,
     [filters]
