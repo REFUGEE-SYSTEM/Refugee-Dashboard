@@ -27,11 +27,9 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: npm
-          cache-dependency-path: ui/package-lock.json
       - name: Install UI dependencies
         working-directory: ui
-        run: npm ci
+        run: npm install
       - name: UI state tests
         working-directory: ui
         run: node --test tests/*.test.mjs
