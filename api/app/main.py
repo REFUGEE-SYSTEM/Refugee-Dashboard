@@ -32,7 +32,6 @@ from .queries import (
     build_registry_hh_size_buckets_sql,
     build_registry_kpi_sql,
     classify_person_status,
-    mask_functional_id,
     resolve_geojson_district_alias,
     suppress_count,
 )
