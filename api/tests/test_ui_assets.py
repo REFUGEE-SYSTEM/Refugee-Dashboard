@@ -258,9 +258,10 @@ class TestUiHeaderLogo(unittest.TestCase):
     def test_pbms_and_bridge_dashboards_titles_panels_and_semantic_palette(self):
         with open(os.path.join(ROOT, "ui", "src", "config", "dashboards.js"), encoding="utf-8") as f:
             dash_js = f.read()
-        for title in ("Refugee Registered Dashboard", "Refugee Beneficiaries Dashboard", "Refugee Bridge Dashboard"):
+        for title in ("Refugee Registered Dashboard", "Refugee Beneficiaries Dashboard", "G2P Bridge Dashboard"):
             self.assertIn(title, dash_js)
         self.assertNotIn("Refugee Payments Dashboard", dash_js)
+        self.assertNotIn("Refugee Bridge Dashboard", dash_js)
         self.assertIn("Payment status", dash_js)
         self.assertIn("Uganda Refugee Bridge", dash_js)
         self.assertEqual(dash_js.count("Refugee Uganda"), 3)

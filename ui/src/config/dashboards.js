@@ -60,7 +60,7 @@ export const DASHBOARD_CONFIGS = {
   },
   bridge: {
     id: "bridge",
-    title: "Refugee Bridge Dashboard",
+    title: "G2P Bridge Dashboard",
     subtitle: "G2P Bridge disbursements and bank reconciliation",
     brandTitle: "Refugee Uganda",
     brandSub: "Staff Analytics",
