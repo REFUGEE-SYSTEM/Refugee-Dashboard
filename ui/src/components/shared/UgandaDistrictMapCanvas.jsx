@@ -121,7 +121,7 @@ export default function UgandaDistrictMapCanvas({
       const box = cachedBboxes[zoomDistrict.toLowerCase()];
       if (box) {
         // Uganda spans roughly 5.6 deg lon x 5.7 deg lat; compute zoom from district bbox so it fills >=60% of map panel
-        const z = Math.min(12, Math.max(4.0, Number((4.2 / Math.max(box.spanX, box.spanY)).toFixed(2))));
+        const z = Math.min(14, Math.max(4.5, Number((5.8 / Math.max(box.spanX, box.spanY)).toFixed(2))));
         zoomOpts = {
           center: box.center,
           zoom: z,
