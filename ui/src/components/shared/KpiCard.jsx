@@ -14,21 +14,19 @@ export default function KpiCard({
   loading = false,
 }) {
   return (
-    <article className={`ov-kpi ov-kpi--${tone}`} title={title || undefined}>
-      <div className="ov-kpi-top">
-        <span className="ov-kpi-label">
-          {label}
-          {infoTooltip && (
-            <span
-              className="ov-kpi-info"
-              title={infoTooltip}
-              aria-label={infoTooltip}
-              tabIndex={0}
-            >
-              i
-            </span>
-          )}
+    <article className={`ov-kpi ov-kpi--${tone}${infoTooltip ? " ov-kpi--has-info" : ""}`} title={title || undefined}>
+      {infoTooltip && (
+        <span
+          className="ov-kpi-info"
+          title={infoTooltip}
+          aria-label={infoTooltip}
+          tabIndex={0}
+        >
+          i
         </span>
+      )}
+      <div className="ov-kpi-top">
+        <span className="ov-kpi-label">{label}</span>
         {small && <span className="ov-small-flag" title="Small group under threshold">&lt;5</span>}
       </div>
       <div className="ov-kpi-mid">

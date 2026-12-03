@@ -60,7 +60,7 @@ export const DASHBOARD_CONFIGS = {
   },
   bridge: {
     id: "bridge",
-    title: "Refugee Payments Dashboard",
+    title: "Refugee Bridge Dashboard",
     subtitle: "G2P Bridge disbursements and bank reconciliation",
     brandTitle: "Refugee Uganda",
     brandSub: "Staff Analytics",
@@ -74,13 +74,13 @@ export const DASHBOARD_CONFIGS = {
       { id: "spar_details", chartType: "dual-gauge" },
     ],
     filtersAriaLabel: "Payments Filters",
-    sideCardText: "Uganda Refugee Payments · More data. Better decisions.",
+    sideCardText: "Uganda Refugee Bridge · More data. Better decisions.",
     footerGoal:
       "Goal: Aggregates only (no beneficiary IDs, account numbers, or financial addresses) · Cash-only: commodity excluded · Fictional demo data",
     filterDefs: [
       { key: "programme", id: "br-prog", label: "Programme", metaKey: "programmes" },
       { key: "benefit_code", id: "br-code", label: "Benefit code", metaKey: "benefit_codes" },
-      { key: "payment_stage", id: "br-stg", label: "Payment stage", metaKey: "payment_stages" },
+      { key: "payment_stage", id: "br-stg", label: "Payment status", metaKey: "payment_stages" },
     ],
   },
 };

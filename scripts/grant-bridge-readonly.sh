@@ -3,7 +3,7 @@ set -euo pipefail
 set +x
 
 # Operator script: grants SELECT to dashboard_ro on G2P Bridge & Example Bank tables
-# needed by the Refugee Payments Dashboard (/api/bridge/*).
+# needed by the Refugee Bridge Dashboard (/api/bridge/*).
 # Never run by automated agents; review and run manually as DB owner.
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
