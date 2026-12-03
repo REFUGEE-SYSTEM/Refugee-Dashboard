@@ -10,8 +10,8 @@ import EChartCard from "./EChartCard.jsx";
 import ExpandBtn from "./shared/ExpandBtn.jsx";
 import { SidebarSelect } from "./shared/DashboardSidebar.jsx";
 import UgandaDistrictMapCanvas from "./shared/UgandaDistrictMapCanvas.jsx";
+import { HIGHLIGHTED_DISTRICTS, MAP_NO_RECORDS_COLOR, MAP_OTHER_STEPS, getOtherStepColor } from "./UgandaMapCard.jsx";
 
-const MAP_SEQ_COLORS = ["#A7F3D0", "#6EE7B7", "#34D399", "#178559", "#065F46"];
 const BEN_NAME_MAP = {
   Kalanga: "Kalangala",
   Kitagwenga: "Kitagwenda",
@@ -26,11 +26,13 @@ function shortProgLabel(name, idx) {
   return words.map((w) => w[0]).join("").toUpperCase();
 }
 
-function getSeqColor(val, maxVal) {
-  if (!val || val <= 0 || !maxVal) return MAP_SEQ_COLORS[0];
-  const ratio = Math.min(1, val / maxVal);
-  const idx = Math.min(MAP_SEQ_COLORS.length - 1, Math.floor(ratio * (MAP_SEQ_COLORS.length - 0.01)));
-  return MAP_SEQ_COLORS[idx];
+function getBenDistrictColor(district, val) {
+  const key = (district || "").toLowerCase();
+  const hd = HIGHLIGHTED_DISTRICTS.find(
+    (h) => h.name.toLowerCase() === key || h.displayName.toLowerCase() === key
+  );
+  if (hd) return hd.color;
+  return getOtherStepColor(val);
 }
 
 function BeneficiariesMap({ districtsData, loading, zoomedDistrict, onZoomDistrict, className = "ov-ben-map-box" }) {
@@ -58,7 +60,7 @@ function BeneficiariesMap({ districtsData, loading, zoomedDistrict, onZoomDistri
             hasRhino: (i.settlements || []).includes("RHINO_CAMP"),
             selected: isZoomed,
             itemStyle: {
-              areaColor: getSeqColor(val, maxVal),
+              areaColor: getBenDistrictColor(i.district, val),
               borderColor: isZoomed ? "#173456" : "#ffffff",
               borderWidth: isZoomed ? 2.5 : 1.5,
             },
@@ -132,13 +134,20 @@ function BeneficiariesMap({ districtsData, loading, zoomedDistrict, onZoomDistri
       </div>
       <div className="ov-ben-map-legend">
         <span className="ov-ben-scale">
-          <span>0</span>
-          <span className="ov-ben-scale-bar" aria-hidden="true">
-            {MAP_SEQ_COLORS.map((c) => (
+          {HIGHLIGHTED_DISTRICTS.slice(0, 4).map((hd) => (
+            <span key={hd.name} style={{ display: "inline-flex", alignItems: "center", gap: 3 }}>
+              <span style={{ width: 8, height: 8, borderRadius: 2, backgroundColor: hd.color }} />
+              <span>{hd.displayName}</span>
+            </span>
+          ))}
+          <span className="ov-ben-scale-bar" aria-hidden="true" title="Other districts with beneficiaries (1, 2, 3+)">
+            {MAP_OTHER_STEPS.map((c) => (
               <span key={c} style={{ backgroundColor: c }} />
             ))}
           </span>
-          <span>{maxVal}</span>
+          <span>Other</span>
+          <span style={{ width: 8, height: 8, borderRadius: 2, backgroundColor: MAP_NO_RECORDS_COLOR, border: "1px solid #CBD5E1" }} />
+          <span>No records</span>
         </span>
         <span>
           Not recorded: <strong>{notRecorded}</strong>
@@ -605,14 +614,14 @@ export default function PbmsDashboard() {
         columns: ["Programme", "Cycle", "Item", "Unit", "Entitled", "Delivered", "Beneficiaries"],
         rows: inKindByCycle.length
           ? inKindByCycle.map((r) => [
-              r.programme,
-              r.cycle_name,
-              formatCodeLabel(r.item_name),
-              r.unit,
-              `${Number(r.entitled_qty || 0).toLocaleString()} ${r.unit}`,
-              `${Number(r.delivered_qty || 0).toLocaleString()} ${r.unit}`,
-              fmtCell(r.beneficiaries),
-            ])
+            r.programme,
+            r.cycle_name,
+            formatCodeLabel(r.item_name),
+            r.unit,
+            `${Number(r.entitled_qty || 0).toLocaleString()} ${r.unit}`,
+            `${Number(r.delivered_qty || 0).toLocaleString()} ${r.unit}`,
+            fmtCell(r.beneficiaries),
+          ])
           : [["—", "—", "No in-kind distributions recorded yet", "—", "0", "0", "0"]],
       },
     };

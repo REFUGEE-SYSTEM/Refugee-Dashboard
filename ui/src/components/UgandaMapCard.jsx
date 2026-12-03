@@ -59,7 +59,7 @@ export function UgandaMapLegend({ byDistrictLower, showCounts = LEGEND_COUNTS_PA
   );
 }
 
-function getOtherStepColor(count) {
+export function getOtherStepColor(count) {
   if (count >= 3) return MAP_OTHER_STEPS[2];
   if (count === 2) return MAP_OTHER_STEPS[1];
   return MAP_OTHER_STEPS[0];
