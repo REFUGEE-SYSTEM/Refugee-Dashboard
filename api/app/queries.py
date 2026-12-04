@@ -687,3 +687,19 @@ def age_group_from_birth_date(birth_date: Any, today: Any = None) -> str:
     if years < 60:
         return "18-59"
     return "60+"
+
+
+
+def mask_functional_id(func_id: Optional[str]) -> str:
+    """Mask a functional identifier while retaining only its final four characters.
+
+    The raw identifier must never be returned to dashboard clients or included in
+    aggregate API payloads. Short, blank and missing identifiers use one stable
+    placeholder so callers cannot infer the original value.
+    """
+    raw = str(func_id or "").strip()
+    if len(raw) < 4:
+        return "RF-••••"
+    suffix = raw[-4:]
+    prefix = "RF-" if raw[:3].upper() == "RF-" else ""
+    return f"{prefix}••••{suffix}"
