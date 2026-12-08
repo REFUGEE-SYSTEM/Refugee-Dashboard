@@ -733,8 +733,8 @@ export default function BridgeDashboard() {
       grid: { left: 40, right: 16, top: 34, bottom: hasZoom ? 56 : 38 },
       xAxis: {
         type: "value",
-        min: -0.5,
-        max: Math.max(0.5, whNames.length - 0.5),
+        min: -1,
+        max: Math.max(1, whNames.length),
         interval: 1,
         axisLine: { lineStyle: { color: GRID_LINE } },
         axisTick: { show: false },
@@ -771,8 +771,8 @@ export default function BridgeDashboard() {
               {
                 type: "slider",
                 xAxisIndex: 0,
-                startValue: -0.5,
-                endValue: 7.5,
+                startValue: -0.6,
+                endValue: 7.6,
                 height: 14,
                 bottom: 4,
                 borderColor: "#CBD5E1",
