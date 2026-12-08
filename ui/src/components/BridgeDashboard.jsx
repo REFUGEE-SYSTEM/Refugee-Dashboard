@@ -93,8 +93,10 @@ export default function BridgeDashboard() {
 
   const revRate = Number(k.reversal_or_failure_rate?.value ?? 0);
   const entitledTot = Number(k.entitled?.value ?? 0);
+  const withAcctTot = Number(k.with_account?.value ?? 0);
+  const paidConfirmedTot = Number(k.paid_confirmed?.value ?? 0);
   const totalPaidUgx = Number(k.total_paid_ugx?.value ?? 0);
-  const paidSharePct = entitledTot > 0 ? Math.round((1000 * Number(k.paid_confirmed?.value ?? 0)) / entitledTot) / 10 : 0;
+  const paidSharePct = entitledTot > 0 ? Math.round((1000 * paidConfirmedTot) / entitledTot) / 10 : 0;
 
   const kpiCards = useMemo(
     () => [
@@ -128,10 +130,11 @@ export default function BridgeDashboard() {
         tone: "emerald",
         label: "Paid and confirmed by bank",
         value: fmtCell(k.paid_confirmed),
-        sub: `${paidSharePct}% of entitled`,
+        sub: `With account: ${paidConfirmedTot} of ${withAcctTot} · Entitled: ${paidConfirmedTot} of ${entitledTot}`,
         ringPct: paidSharePct,
         ringColor: SEMANTIC_COLORS.reconciled,
-        title: "Entitled people whose payment was matched on the bank statement (not reversed).",
+        title: `People with an account: paid ${paidConfirmedTot} of ${withAcctTot}. Entitled people paid: ${paidConfirmedTot} of ${entitledTot} (the rest have no registered bank account).`,
+        infoTooltip: `People with an account: paid ${paidConfirmedTot} of ${withAcctTot}. Entitled people paid: ${paidConfirmedTot} of ${entitledTot} (the rest have no registered bank account).`,
         small: isSmallGroup(k.paid_confirmed),
       },
       {
@@ -468,18 +471,24 @@ export default function BridgeDashboard() {
   });
 
   const sparCovOption = useMemo(
-    () => makeSemiGauge("Mapping coverage", mapCovPct, payHues.sparDetails.coverage),
-    [mapCovPct, payHues]
+    () =>
+      makeSemiGauge(
+        "People with a SPAR link",
+        mapCovPct,
+        payHues.sparDetails.coverage,
+        `${fmtCell(spar.mapped_beneficiaries)} of ${fmtCell(spar.entitled_beneficiaries)} entitled`
+      ),
+    [mapCovPct, payHues, spar]
   );
   const sparResOption = useMemo(
     () =>
       makeSemiGauge(
-        "Resolution success",
+        "Bank accounts found",
         resSucPct,
         payHues.sparDetails.resolution,
-        "Share of entitled people whose bank account was found"
+        `${fmtCell(spar.resolved_disbursements)} of ${fmtCell(spar.total_disbursements)} entitled`
       ),
-    [resSucPct, payHues]
+    [resSucPct, payHues, spar]
   );
 
   const ledgerAgreementNote = useMemo(() => {
@@ -558,7 +567,8 @@ export default function BridgeDashboard() {
         rows: [
           ...(spar.by_type_status || []).map((r) => [r.address_type, r.status, fmtCell(r)]),
           ...(spar.by_date || []).map((d) => ["Created on", d.day, fmtCell(d)]),
-          ["Resolution success (entitled people with bank account)", "Resolved", `${fmtCell(spar.resolved_disbursements)} / ${fmtCell(spar.total_disbursements)} (${resSucPct}%)`],
+          ["Bank accounts found", "Found", `${fmtCell(spar.resolved_disbursements)} of ${fmtCell(spar.total_disbursements)} entitled`],
+          ["People with a SPAR link", "Active link", `${fmtCell(spar.mapped_beneficiaries)} of ${fmtCell(spar.entitled_beneficiaries)} entitled`],
           ["Entitled people without bank account", "Not paid (no account)", fmtCell(spar.unresolved_disbursements)],
         ],
       },
@@ -680,7 +690,9 @@ export default function BridgeDashboard() {
             ) : !topSettlements.length ? (
               <div className="empty-state">No region data matches filters.</div>
             ) : (
-              <EChartCard title="" loading={false} isEmpty={false} option={regionOption} />
+              <div style={{ width: "100%", height: "100%", minHeight: "215px" }}>
+                <EChartCard title="" loading={false} isEmpty={false} option={regionOption} />
+              </div>
             )}
           </ChartPanel>
 
@@ -706,19 +718,19 @@ export default function BridgeDashboard() {
                   </span>
                   <span className="ov-pill" title="Entitled people in these cycles who currently have an active link in SPAR.">
                     <span className="ov-pill-dot" style={{ backgroundColor: payHues.sparDetails.coverage }} />
-                    <span>Mapped</span>
-                    <strong>{fmtCell(spar.mapped_beneficiaries)} / {fmtCell(spar.entitled_beneficiaries)}</strong>
+                    <span>People with a SPAR link</span>
+                    <strong>{fmtCell(spar.mapped_beneficiaries)} of {fmtCell(spar.entitled_beneficiaries)} entitled</strong>
                   </span>
                   <span className="ov-pill" title="Entitled people whose bank account was found for payment.">
                     <span className="ov-pill-dot" style={{ backgroundColor: payHues.sparDetails.resolution }} />
-                    <span>Resolved</span>
-                    <strong>{fmtCell(spar.resolved_disbursements)} / {fmtCell(spar.total_disbursements)}</strong>
+                    <span>Bank accounts found</span>
+                    <strong>{fmtCell(spar.resolved_disbursements)} of {fmtCell(spar.total_disbursements)} entitled</strong>
                   </span>
                 </div>
                 <div className="ov-spar-notes" style={{ fontSize: "11px", color: "#475569", marginTop: "6px", lineHeight: 1.4 }}>
+                  <div>People with an account: paid {paidConfirmedTot} of {withAcctTot}. Entitled people paid: {paidConfirmedTot} of {entitledTot} (the rest have no registered bank account).</div>
                   <div>Active SPAR: Total active ID-to-account links stored in SPAR.</div>
-                  <div>Mapped: Entitled people in these cycles with an active SPAR link.</div>
-                  <div>Resolution success: Entitled people whose bank account was found.</div>
+                  <div>Bank accounts found: {fmtCell(spar.resolved_disbursements)} of {fmtCell(spar.total_disbursements)} entitled.</div>
                 </div>
               </div>
             )}

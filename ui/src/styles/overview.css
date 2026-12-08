@@ -479,6 +479,17 @@
   text-overflow: ellipsis;
 }
 
+.ov-shell--bridge .ov-kpi-grid {
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 8px;
+  height: auto;
+  min-height: 92px;
+}
+
+.ov-shell--bridge .ov-kpi {
+  padding: 8px 10px;
+}
+
 .ov-shell--bridge .ov-kpi-label {
   font-size: 10.5px;
 }

@@ -313,7 +313,8 @@ class TestUiHeaderLogo(unittest.TestCase):
         self.assertEqual(len(non_map), len(set(non_map)), f"Duplicate chartType across dashboards: {non_map}")
         self.assertEqual(ct_matches.count("map"), 2)
 
-        self.assertIn("Entitled people whose bank account was found", br_jsx)
+        self.assertIn("Bank accounts found", br_jsx)
+        self.assertIn("People with an account: paid", br_jsx)
         self.assertIn("ledgerAgreementNote", br_jsx)
 
         with open(os.path.join(ROOT, "api", "app", "main.py"), encoding="utf-8") as f:
