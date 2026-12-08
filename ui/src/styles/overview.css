@@ -495,7 +495,7 @@
 }
 
 .ov-shell--bridge .ov-pay-grid {
-  grid-template-rows: minmax(265px, auto) minmax(265px, auto) auto !important;
+  grid-template-rows: auto minmax(265px, auto) minmax(265px, auto) auto !important;
   height: auto !important;
 }
 
