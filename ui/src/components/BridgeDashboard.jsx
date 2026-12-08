@@ -949,9 +949,7 @@ export default function BridgeDashboard() {
               </div>
             </div>
 
-            <div style={{ gridColumn: "span 2", display: "flex", flexDirection: "column", minHeight: "260px" }}>
-              <EChartCard title="In-kind distribution flow" loading={loading} isEmpty={!ikSankeyLinks.length} option={ikSankeyOption} />
-            </div>
+            <EChartCard className="ov-span-2" title="In-kind distribution flow" loading={loading} isEmpty={!ikSankeyLinks.length} option={ikSankeyOption} />
             <EChartCard title="Kits by warehouse" loading={loading} isEmpty={!ikWarehouses.length} option={ikWhDonutOption} />
             <EChartCard title="Kits by agency" loading={loading} isEmpty={!ikAgencies.length} option={ikAgBarOption} />
             <EChartCard title="Kits by location" loading={loading} isEmpty={!ikLocations.length} option={ikLocTreemapOption} />
