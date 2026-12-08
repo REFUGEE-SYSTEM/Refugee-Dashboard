@@ -284,22 +284,30 @@ class TestUiHeaderLogo(unittest.TestCase):
 
         with open(os.path.join(ROOT, "ui", "src", "components", "BridgeDashboard.jsx"), encoding="utf-8") as f:
             br_jsx = f.read()
-        for removed in ("html2canvas", "Export CSV", "Screenshot", "handleBack", "Payment Funnel", "Time to pay", "/api/bridge/charts/funnel", "/api/bridge/charts/time-to-pay", "/api/bridge/charts/bank-ledger", "ov-kpi-note", 'type: "treemap"', 'type: "pictorialBar"', "BridgeLedgerLayersCard", "ov-seg-ctrl"):
+        for removed in ("html2canvas", "Export CSV", "Screenshot", "handleBack", "Payment Funnel", "Time to pay", "/api/bridge/charts/funnel", "/api/bridge/charts/time-to-pay", "/api/bridge/charts/bank-ledger", "ov-kpi-note", 'type: "pictorialBar"', "BridgeLedgerLayersCard", "ov-seg-ctrl", "ov-mode-switch"):
             self.assertNotIn(removed, br_jsx)
-        for marker in ('type: "line"', 'type: "bar"', "BridgeLedgerHumpsCard", 'type: "scatter"', 'type: "gauge"', "infoTooltip", "Total paid (UGX)", "People on the list", "Entitled people", "Paid and confirmed by bank", "ov-funnel-list", "Needs attention", "Cycle summary"):
+        for marker in ('type: "funnel"', 'type: "line"', 'type: "bar"', 'type: "sankey"', 'type: "pie"', 'type: "treemap"', 'type: "gauge"', "infoTooltip", "Total paid (UGX)", "People on the list", "Entitled people", "Paid and confirmed by bank", "sidebarTopSlot", "railTopSlot", "bridge_dashboard_view_mode", "Cycle details"):
             self.assertIn(marker, br_jsx)
         for ptitle in (
             "Cash payment funnel",
             "Paid per day (UGX)",
             "Amount by programme and cycle",
-            "Bank Ledger (Debits vs Credits)",
-            "Paid people by region & settlement",
+            "Bank check",
+            "Paid people by region and settlement",
             "SPAR mapped details",
-            "Needs attention",
-            "Cycle summary",
+            "In-kind distribution flow",
+            "Kits by warehouse",
+            "Kits by agency",
+            "Kits by location",
+            "Kits per cycle",
         ):
             self.assertIn(ptitle, br_jsx)
         self.assertIn("No personal data is shown. Fictional demo data.", dash_js)
+
+        with open(os.path.join(ROOT, "ui", "src", "styles", "overview.css"), encoding="utf-8") as f:
+            ov_css = f.read()
+        for cls in (".ov-kpi--indigo", ".ov-kpi--sky", ".ov-side-mode-switch", ".ov-rail-mode-switch"):
+            self.assertIn(cls, ov_css)
         self.assertNotIn("Envelope source", dash_js)
 
         with open(os.path.join(ROOT, "ui", "src", "config", "paletteTokens.js"), encoding="utf-8") as f:
@@ -316,9 +324,8 @@ class TestUiHeaderLogo(unittest.TestCase):
         self.assertEqual(len(non_map), len(set(non_map)), f"Duplicate chartType across dashboards: {non_map}")
         self.assertEqual(ct_matches.count("map"), 2)
 
-        self.assertIn("Bank accounts found", br_jsx)
         self.assertIn("People with an account: paid", br_jsx)
-        self.assertIn("ledgerAgreementNote", br_jsx)
+        self.assertIn("ledgerBalanced", br_jsx)
 
         with open(os.path.join(ROOT, "api", "app", "main.py"), encoding="utf-8") as f:
             main_py = f.read()

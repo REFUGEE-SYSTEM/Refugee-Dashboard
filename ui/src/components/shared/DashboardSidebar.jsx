@@ -14,6 +14,8 @@ export default function DashboardSidebar({
   dispatchSide,
   onClearFilters,
   onRefresh,
+  sidebarTopSlot = null,
+  railTopSlot = null,
   children,
 }) {
   const hoverOpenTimer = useRef(null);
@@ -89,11 +91,14 @@ export default function DashboardSidebar({
           </div>
 
           <div className="ov-rail-indicator" aria-hidden={sidebarExpanded}>
+            {railTopSlot}
             <svg viewBox="0 0 20 20" width="20" height="20" className="ov-rail-funnel" aria-hidden="true">
               <path fill="currentColor" d="M2 3h16l-6 7.2V16l-4 2v-7.8L2 3Z" />
             </svg>
             <span className="ov-rail-badge">{activeFilterCount}</span>
           </div>
+
+          {sidebarTopSlot}
 
           <section id="ov-sidebar-filters" className="ov-side-filters" aria-label={filtersAriaLabel}>
             <div className="ov-side-filters-head">

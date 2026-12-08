@@ -414,10 +414,13 @@ class TestBridgeMetrics(unittest.TestCase):
         self.assertEqual(ik["attention_items"], [])
         self.assertIn("IST", ik["cycles"][0]["last_update_ist"])
 
-        # Language check: no underscores in humanized labels
+        # Language check: no underscores in humanized labels; no mismatched people counts
         for grp in (ik["by_warehouse"], ik["by_agency"], ik["by_location"]):
             for item in grp:
                 self.assertNotIn("_", item["label"])
+                self.assertNotIn("people", item)
+        self.assertTrue(len(ik["sankey_nodes"]) > 0)
+        self.assertTrue(len(ik["sankey_links"]) > 0)
 
         # PII guard on entire serialized payload
         serialized = json.dumps(ik)

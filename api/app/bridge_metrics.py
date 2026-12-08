@@ -239,6 +239,15 @@ def compute_cash_cycles_and_attention(
                 parts.append(f"{rev} reversed or failed")
             status_text = " · ".join(parts) if parts else f"{not_paid} not paid"
 
+        not_paid_ugx = round(
+            sum(
+                float(r.get("disbursement_quantity") or 0)
+                for r in c_rows
+                if is_entitled_row(r) and classify_cash_entitled_row(r) != "PAID_CONFIRMED"
+            ),
+            2,
+        )
+
         cycles.append(
             {
                 "programme": prog,
@@ -248,6 +257,7 @@ def compute_cash_cycles_and_attention(
                 "paid": m["paid_confirmed"],
                 "not_paid": m["not_paid"],
                 "paid_ugx": m["total_paid_ugx"]["value"],
+                "unpaid_ugx": not_paid_ugx,
                 "status": status_text,
             }
         )
@@ -320,6 +330,9 @@ def compute_inkind_bridge_metrics(
     ag_agg: Dict[str, Dict[str, Any]] = {}
     loc_agg: Dict[str, Dict[str, Any]] = {}
     geo_by_env: Dict[str, List[Dict[str, Any]]] = {}
+    loc_wh_links: Dict[tuple, int] = {}
+    wh_ag_links: Dict[tuple, int] = {}
+    sankey_nodes_map: Dict[str, Dict[str, str]] = {}
 
     kits_assigned_wh = 0
     kits_assigned_ag = 0
@@ -331,34 +344,41 @@ def compute_inkind_bridge_metrics(
         eid = str(g.get("disbursement_envelope_id") or "")
         geo_by_env.setdefault(eid, []).append(g)
         qty = int(round(float(g.get("total_quantity") or 0)))
-        ppl = int(g.get("no_of_beneficiaries") or 0)
         loc_raw = g.get("administrative_zone_mnemonic_small") or g.get("administrative_zone_mnemonic_large") or ""
         loc_lbl = humanize_code(loc_raw, "Unknown location")
         if loc_raw:
             kits_loc_matched += qty
-        l_cur = loc_agg.setdefault(loc_lbl, {"label": loc_lbl, "kits": 0, "people": 0})
+        l_cur = loc_agg.setdefault(loc_lbl, {"label": loc_lbl, "kits": 0})
         l_cur["kits"] += qty
-        l_cur["people"] += ppl
 
         wh_raw = (g.get("warehouse_mnemonic") or "").strip()
+        wh_lbl = humanize_code(wh_raw) if wh_raw else ""
         if wh_raw:
             kits_assigned_wh += qty
-            wh_lbl = humanize_code(wh_raw)
-            w_cur = wh_agg.setdefault(wh_lbl, {"label": wh_lbl, "kits": 0, "people": 0})
+            w_cur = wh_agg.setdefault(wh_lbl, {"label": wh_lbl, "kits": 0})
             w_cur["kits"] += qty
-            w_cur["people"] += ppl
         elif qty > 0:
             missing_wh_geos += 1
 
         ag_raw = (g.get("agency_mnemonic") or "").strip()
+        ag_lbl = humanize_code(ag_raw) if ag_raw else ""
         if ag_raw:
             kits_assigned_ag += qty
-            ag_lbl = humanize_code(ag_raw)
-            a_cur = ag_agg.setdefault(ag_lbl, {"label": ag_lbl, "kits": 0, "people": 0})
+            a_cur = ag_agg.setdefault(ag_lbl, {"label": ag_lbl, "kits": 0})
             a_cur["kits"] += qty
-            a_cur["people"] += ppl
         elif qty > 0:
             missing_ag_geos += 1
+
+        if qty > 0 and wh_lbl:
+            loc_node = f"Location: {loc_lbl}"
+            wh_node = f"Warehouse: {wh_lbl}"
+            sankey_nodes_map.setdefault(loc_node, {"name": loc_node, "display": loc_lbl, "tier": "location"})
+            sankey_nodes_map.setdefault(wh_node, {"name": wh_node, "display": wh_lbl, "tier": "warehouse"})
+            loc_wh_links[(loc_node, wh_node)] = loc_wh_links.get((loc_node, wh_node), 0) + qty
+            if ag_lbl:
+                ag_node = f"Agency: {ag_lbl}"
+                sankey_nodes_map.setdefault(ag_node, {"name": ag_node, "display": ag_lbl, "tier": "agency"})
+                wh_ag_links[(wh_node, ag_node)] = wh_ag_links.get((wh_node, ag_node), 0) + qty
 
     not_assigned_yet = max(0, kits_declared - kits_assigned_wh)
 
@@ -466,6 +486,11 @@ def compute_inkind_bridge_metrics(
         "by_warehouse": sorted(wh_agg.values(), key=lambda x: (-x["kits"], x["label"])),
         "by_agency": sorted(ag_agg.values(), key=lambda x: (-x["kits"], x["label"])),
         "by_location": sorted(loc_agg.values(), key=lambda x: (-x["kits"], x["label"])),
+        "sankey_nodes": list(sankey_nodes_map.values()),
+        "sankey_links": [
+            {"source": s, "target": t, "value": v}
+            for (s, t), v in sorted({**loc_wh_links, **wh_ag_links}.items())
+        ],
         "cycles": cycles,
         "attention_items": attention,
     }

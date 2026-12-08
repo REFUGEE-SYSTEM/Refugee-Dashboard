@@ -19,6 +19,8 @@ export default function DashboardShell({
   activeFilterCount,
   onClearFilters,
   onRefresh,
+  sidebarTopSlot = null,
+  railTopSlot = null,
   filterControls,
   kpiCards,
   kpiNote = null,
@@ -108,6 +110,8 @@ export default function DashboardShell({
         dispatchSide={dispatchSide}
         onClearFilters={onClearFilters}
         onRefresh={onRefresh}
+        sidebarTopSlot={sidebarTopSlot}
+        railTopSlot={railTopSlot}
       >
         {typeof filterControls === "function" ? filterControls(dispatchSide) : filterControls}
       </DashboardSidebar>
