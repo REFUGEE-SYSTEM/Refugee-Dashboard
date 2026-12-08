@@ -284,9 +284,9 @@ class TestUiHeaderLogo(unittest.TestCase):
 
         with open(os.path.join(ROOT, "ui", "src", "components", "BridgeDashboard.jsx"), encoding="utf-8") as f:
             br_jsx = f.read()
-        for removed in ("html2canvas", "Export CSV", "Screenshot", "handleBack", "Payment Funnel", "Time to pay", "/api/bridge/charts/funnel", "/api/bridge/charts/time-to-pay", "/api/bridge/charts/bank-ledger", "ov-kpi-note", 'type: "pictorialBar"', "BridgeLedgerLayersCard", "ov-seg-ctrl", "ov-mode-switch", "All clear", "need action", "ov-ik-strip", "Partner messages", "ov-attention-banner", "In-kind distribution flow", "Cash payment funnel", "SPAR mapped details", "Kits by location", 'type: "funnel"', 'type: "sankey"', 'type: "treemap"'):
+        for removed in ("html2canvas", "Export CSV", "Screenshot", "handleBack", "Payment Funnel", "Time to pay", "/api/bridge/charts/funnel", "/api/bridge/charts/time-to-pay", "/api/bridge/charts/bank-ledger", "ov-kpi-note", 'type: "pictorialBar"', "BridgeLedgerLayersCard", "ov-seg-ctrl", "ov-mode-switch", "All clear", "need action", "ov-ik-strip", "Partner messages", "ov-attention-banner", "In-kind distribution flow", "Cash payment funnel", "SPAR mapped details", "Kits by location", 'type: "sankey"', 'type: "treemap"'):
             self.assertNotIn(removed, br_jsx)
-        for marker in ('type: "scatter"', 'type: "line"', 'type: "pie"', 'type: "gauge"', 'type: "bar"', "infoTooltip", "Total paid (UGX)", "People on the list", "Entitled people", "Paid and confirmed by bank", "sidebarTopSlot", "railTopSlot", "bridge_dashboard_view_mode", "Cycle details", "Active SPAR links:", 'emptyText="No data"', "#059669", "#6366F1", "#2563EB"):
+        for marker in ('type: "funnel"', 'type: "scatter"', 'type: "line"', 'type: "pie"', 'type: "gauge"', 'type: "bar"', "infoTooltip", "Total paid (UGX)", "People on the list", "Entitled people", "Paid and confirmed by bank", "sidebarTopSlot", "railTopSlot", "bridge_dashboard_view_mode", "Cycle details", "Active SPAR links:", 'emptyText="No data"', "ov-kit-boxes", "ov-bank-cards", "ov-cycle-donuts-grid", "#BE185D", "#0D9488", "#D97706", "#4C1D95"):
             self.assertIn(marker, br_jsx)
         for ptitle in (
             "Where people drop out",

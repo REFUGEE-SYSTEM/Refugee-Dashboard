@@ -445,6 +445,8 @@ class TestBridgeMetrics(unittest.TestCase):
                 cash_rows.append(
                     {
                         "beneficiary_id": f"c{cyc_idx}-p-{i}",
+                        "programme": "Cash Programme",
+                        "cycle_name": cyc,
                         "cycle_code_mnemonic": cyc,
                         "disbursement_quantity": 1000.0,
                         "bank_account_number": f"ACC-{i}",
@@ -458,6 +460,8 @@ class TestBridgeMetrics(unittest.TestCase):
                 cash_rows.append(
                     {
                         "beneficiary_id": f"c{cyc_idx}-na-{i}",
+                        "programme": "Cash Programme",
+                        "cycle_name": cyc,
                         "cycle_code_mnemonic": cyc,
                         "disbursement_quantity": 1000.0,
                         "bank_account_number": "",
@@ -470,6 +474,8 @@ class TestBridgeMetrics(unittest.TestCase):
                 cash_rows.append(
                     {
                         "beneficiary_id": f"c{cyc_idx}-z-{i}",
+                        "programme": "Cash Programme",
+                        "cycle_name": cyc,
                         "cycle_code_mnemonic": cyc,
                         "disbursement_quantity": 0.0,
                         "bank_account_number": "",
@@ -490,6 +496,11 @@ class TestBridgeMetrics(unittest.TestCase):
         # Step-down losses
         self.assertEqual(ck["on_list"]["value"] - ck["entitled"]["value"], 204)
         self.assertEqual(ck["entitled"]["value"] - ck["with_account"]["value"], 44)
+        # Cash cycle donuts: paid + not paid = 22,000 UGX per cycle
+        cash_cyc = compute_cash_cycles_and_attention(cash_rows)
+        self.assertEqual(len(cash_cyc["cycles"]), 4)
+        for c in cash_cyc["cycles"]:
+            self.assertEqual(c["paid_ugx"] + c["unpaid_ugx"], 22000.0)
 
         # In-kind: 6 cycles -> 17, 17, 13, 17, 17, 17 = 98 kits across 6 locations, 3 warehouses, 4 agencies
         cycle_kits = [17, 17, 13, 17, 17, 17]
