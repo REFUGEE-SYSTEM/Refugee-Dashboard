@@ -9,7 +9,13 @@ from app.bridge_metrics import (
     has_registered_account,
     is_entitled_row,
 )
-from app.queries import BridgeFilters, build_bridge_envelope_where, build_ledger_layers_payload
+from app.queries import (
+    BridgeFilters,
+    build_bridge_cash_rows_sql,
+    build_bridge_daily_disbursed_sql,
+    build_bridge_envelope_where,
+    build_ledger_layers_payload,
+)
 
 
 class TestBridgeMetrics(unittest.TestCase):
@@ -256,6 +262,105 @@ class TestBridgeMetrics(unittest.TestCase):
         w, p = build_bridge_envelope_where(BridgeFilters(cycle_name="Disbursement Cycle 2"), ["RICAP"])
         self.assertIn("e.cycle_code_mnemonic = %s", w)
         self.assertIn("Disbursement Cycle 2", p)
+
+    def test_filters_affect_tiles_charts_attention_and_cycles_consistently(self):
+        # Build 4 cycles (Cycle 1 on 2026-12-04, Cycles 2-4 on 2026-12-07), matching live structure
+        all_rows = []
+        for cyc in range(1, 5):
+            day = "2026-12-04" if cyc == 1 else "2026-12-07"
+            cname = f"Disbursement Cycle {cyc}"
+            for i in range(11):
+                all_rows.append(
+                    {
+                        "programme": "Refugee Individual Cash Assistance Program",
+                        "cycle_name": cname,
+                        "day": day,
+                        "beneficiary_id": f"p{i}",
+                        "disbursement_quantity": 1000.0,
+                        "sponsor_bank_dispatch_status": "PROCESSED",
+                        "bank_account_number": f"ACC-{i}",
+                        "has_recon": True,
+                        "reversal_found": False,
+                    }
+                )
+            for i in range(11, 22):
+                all_rows.append(
+                    {
+                        "programme": "Refugee Individual Cash Assistance Program",
+                        "cycle_name": cname,
+                        "day": day,
+                        "beneficiary_id": f"p{i}",
+                        "disbursement_quantity": 1000.0,
+                        "sponsor_bank_dispatch_status": "PROCESSED",
+                        "bank_account_number": "",
+                        "has_recon": False,
+                        "reversal_found": False,
+                    }
+                )
+            for i in range(22, 73):
+                all_rows.append(
+                    {
+                        "programme": "Refugee Individual Cash Assistance Program",
+                        "cycle_name": cname,
+                        "day": day,
+                        "beneficiary_id": f"p{i}",
+                        "disbursement_quantity": 0.0,
+                        "sponsor_bank_dispatch_status": "PROCESSED",
+                        "bank_account_number": "",
+                        "has_recon": i < 31,
+                        "reversal_found": False,
+                    }
+                )
+
+        def apply_filter(programme=None, cycle_name=None, date_from=None, date_to=None):
+            return [
+                r
+                for r in all_rows
+                if (not programme or r["programme"] == programme)
+                and (not cycle_name or r["cycle_name"] == cycle_name)
+                and (not date_from or r["day"] >= date_from)
+                and (not date_to or r["day"] <= date_to)
+            ]
+
+        # (a) Cycle = Disbursement Cycle 2
+        c2_rows = apply_filter(cycle_name="Disbursement Cycle 2")
+        m_c2 = compute_cash_bridge_metrics(c2_rows)
+        ca_c2 = compute_cash_cycles_and_attention(c2_rows)
+        self.assertEqual(m_c2["on_list"]["value"], 73)
+        self.assertEqual(m_c2["entitled"]["value"], 22)
+        self.assertEqual(m_c2["with_account"]["value"], 11)
+        self.assertEqual(m_c2["paid_confirmed"]["value"], 11)
+        self.assertEqual(m_c2["not_paid"]["value"], 11)
+        self.assertEqual(m_c2["total_paid_ugx"]["value"], 11000.0)
+        self.assertEqual(len(ca_c2["cycles"]), 1)
+        self.assertEqual(ca_c2["attention_items"][0]["text"], "11 entitled people not paid: no registered bank account")
+
+        # (b) Date range: only 4 Dec -> 11 paid (11,000 UGX); only 7 Dec -> 33 paid (33,000 UGX)
+        dec4 = compute_cash_bridge_metrics(apply_filter(date_from="2026-12-04", date_to="2026-12-04"))
+        self.assertEqual(dec4["paid_confirmed"]["value"], 11)
+        self.assertEqual(dec4["total_paid_ugx"]["value"], 11000.0)
+        dec7 = compute_cash_bridge_metrics(apply_filter(date_from="2026-12-07", date_to="2026-12-07"))
+        self.assertEqual(dec7["paid_confirmed"]["value"], 33)
+        self.assertEqual(dec7["total_paid_ugx"]["value"], 33000.0)
+
+        # (c) Programme filter matching nothing -> zeros and "Nothing needs attention" (empty attention_items)
+        none_rows = apply_filter(programme="Nonexistent Programme")
+        m_none = compute_cash_bridge_metrics(none_rows)
+        ca_none = compute_cash_cycles_and_attention(none_rows)
+        self.assertEqual(m_none["on_list"]["value"], 0)
+        self.assertEqual(m_none["entitled"]["value"], 0)
+        self.assertEqual(m_none["paid_confirmed"]["value"], 0)
+        self.assertEqual(m_none["total_paid_ugx"]["value"], 0.0)
+        self.assertEqual(ca_none["cycles"], [])
+        self.assertEqual(ca_none["attention_items"], [])
+
+        # SQL builders accept cycle_name + date range consistently
+        f_sql = BridgeFilters(programme="RICAP", cycle_name="Disbursement Cycle 2", date_from="2026-12-04", date_to="2026-12-07")
+        for fn in (build_bridge_cash_rows_sql, build_bridge_daily_disbursed_sql):
+            sql, params = fn(f_sql, ["RICAP"])
+            self.assertIn("e.cycle_code_mnemonic = %s", sql)
+            self.assertIn("Asia/Kolkata", sql)
+            self.assertIn("Disbursement Cycle 2", params)
 
 
 if __name__ == "__main__":
