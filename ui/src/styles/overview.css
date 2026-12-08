@@ -502,6 +502,10 @@
   height: auto !important;
 }
 
+.ov-shell--bridge .ov-pay-grid--inkind {
+  grid-template-rows: auto minmax(260px, auto) minmax(250px, auto) auto !important;
+}
+
 .ov-shell--bridge .ov-card {
   min-height: 245px;
 }

@@ -911,7 +911,7 @@ export default function BridgeDashboard() {
       expandedPanel={expandedModalConfig}
       onCloseExpanded={() => setExpandedPanel(null)}
       returnFocusRef={lastExpandBtnRef}
-      panelsGridClass="ov-pay-grid"
+      panelsGridClass={mode === "inkind" ? "ov-pay-grid ov-pay-grid--inkind" : "ov-pay-grid"}
       filterControls={(dispatchSide) => (
         <>
           <SidebarSelect id="br-prog" label="Programme" value={filters.programme || ""} options={activeMeta?.programmes || []} onChange={(v) => setFilter("programme", v)} onSelectOpen={() => dispatchSide({ type: "SELECT_OPEN" })} onSelectClose={() => dispatchSide({ type: "SELECT_CLOSE" })} />
@@ -949,7 +949,7 @@ export default function BridgeDashboard() {
               </div>
             </div>
 
-            <div style={{ gridColumn: "span 2" }}>
+            <div style={{ gridColumn: "span 2", display: "flex", flexDirection: "column", minHeight: "260px" }}>
               <EChartCard title="In-kind distribution flow" loading={loading} isEmpty={!ikSankeyLinks.length} option={ikSankeyOption} />
             </div>
             <EChartCard title="Kits by warehouse" loading={loading} isEmpty={!ikWarehouses.length} option={ikWhDonutOption} />
