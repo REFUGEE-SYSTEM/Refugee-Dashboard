@@ -41,6 +41,42 @@ export function formatTimeHHMM(date) {
   return `${hh}:${mm}`;
 }
 
+const _MONTHS_SHORT = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+export function formatTimeIST(date) {
+  try {
+    const parts = new Intl.DateTimeFormat("en-GB", {
+      timeZone: "Asia/Kolkata",
+      hour: "2-digit",
+      minute: "2-digit",
+      hour12: false,
+    }).format(date);
+    return `${parts} IST`;
+  } catch {
+    return `${formatTimeHHMM(date)} IST`;
+  }
+}
+
+export function formatDateIST(isoDateStr, includeYear = true) {
+  if (!isoDateStr) return "Not available";
+  const m = String(isoDateStr).match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (!m) return String(isoDateStr);
+  const year = m[1];
+  const mon = _MONTHS_SHORT[Math.max(0, Math.min(11, Number(m[2]) - 1))];
+  const day = String(Number(m[3]));
+  return includeYear ? `${day} ${mon} ${year}` : `${day} ${mon}`;
+}
+
+export function formatDateTimeBucketIST(ts, includeYear = false) {
+  if (!ts) return "";
+  const m = String(ts).match(/^(\d{4})-(\d{2})-(\d{2})\s+(\d{2}:\d{2})/);
+  if (m) {
+    const datePart = formatDateIST(`${m[1]}-${m[2]}-${m[3]}`, includeYear);
+    return `${datePart}, ${m[4]} IST`;
+  }
+  return formatDateIST(ts, includeYear);
+}
+
 export function formatDurationSeconds(sec) {
   if (sec === null || sec === undefined || Number.isNaN(Number(sec))) return "—";
   const total = Math.max(0, Math.round(Number(sec)));

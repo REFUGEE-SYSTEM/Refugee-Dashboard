@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { DASHBOARD_CONFIGS } from "../config/dashboards.js";
 import { formatCodeLabel } from "../config/labels.js";
 import { AXIS_TEXT, GRID_LINE, PANEL_HUES, PRIMARY_INK, SEMANTIC_COLORS } from "../config/paletteTokens.js";
-import { buildQuery, fetchJson, fmtCell, formatTimeHHMM, isSmallGroup } from "../utils/formatters.js";
+import { buildQuery, fetchJson, fmtCell, formatDateIST, formatDateTimeBucketIST, formatTimeIST, isSmallGroup } from "../utils/formatters.js";
 const INITIAL_FILTERS = {};
 import ChartPanel from "./shared/ChartPanel.jsx";
 import DashboardShell from "./shared/DashboardShell.jsx";
@@ -22,7 +22,7 @@ export default function BridgeDashboard() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [data, setData] = useState({});
-  const [asOf, setAsOf] = useState(() => formatTimeHHMM(new Date()));
+  const [asOf, setAsOf] = useState(() => formatTimeIST(new Date()));
   const [expandedPanel, setExpandedPanel] = useState(null);
   const lastExpandBtnRef = useRef(null);
 
@@ -54,7 +54,7 @@ export default function BridgeDashboard() {
       .then((entries) => {
         if (!cancelled) {
           setData(Object.fromEntries(entries));
-          setAsOf(formatTimeHHMM(new Date()));
+          setAsOf(formatTimeIST(new Date()));
         }
       })
       .catch((e) => {
@@ -222,7 +222,7 @@ export default function BridgeDashboard() {
     [entitledTot, paymentStatusRows, radialMax]
   );
 
-  // 2. Disbursed per Day (UGX) — smooth gradient area wave (Cobalt Blue family)
+  // 2. Paid per day (UGX) — smooth gradient area wave (Cobalt Blue family)
   const dailyPeak = useMemo(() => {
     if (!dailyItems.length) return null;
     return dailyItems.reduce((best, cur) => ((cur.total_amount || 0) > (best.total_amount || 0) ? cur : best), dailyItems[0]);
@@ -237,20 +237,21 @@ export default function BridgeDashboard() {
           const p = params?.[0];
           const it = dailyItems[p?.dataIndex ?? 0];
           if (!it) return "";
-          return `<b>${it.day}</b><br/>Amount: <b>${fmtUgx(it.total_amount)} UGX</b><br/>Disbursements: <b>${fmtCell(it)}</b>`;
+          return `<b>${formatDateIST(it.day, true)}</b><br/>Paid amount: <b>${fmtUgx(it.total_amount)} UGX</b><br/>Paid people: <b>${fmtCell(it.disbursement_count)}</b>`;
         },
       },
-      grid: { left: 46, right: 14, top: 26, bottom: 22 },
+      grid: { left: 54, right: 32, top: 44, bottom: 26 },
       xAxis: {
         type: "category",
         boundaryGap: false,
-        data: dailyItems.map((d) => d.day.slice(5)),
+        data: dailyItems.map((d) => formatDateIST(d.day, false)),
         axisLine: { lineStyle: { color: GRID_LINE } },
         axisLabel: { fontSize: 10, color: AXIS_TEXT },
       },
       yAxis: {
         type: "value",
         splitNumber: 3,
+        max: (v) => Math.ceil((v.max || 1000) * 1.25),
         splitLine: { lineStyle: { color: GRID_LINE } },
         axisLabel: { fontSize: 10, color: AXIS_TEXT },
       },
@@ -278,10 +279,10 @@ export default function BridgeDashboard() {
           },
           markPoint: dailyPeak
             ? {
-                symbolSize: [54, 42],
+                symbolSize: [58, 40],
                 label: { fontSize: 9.5, color: "#ffffff", formatter: (p) => fmtUgx(p.value) },
                 itemStyle: { color: payHues.dailyDisbursed.primary },
-                data: [{ name: "Peak", coord: [dailyPeak.day.slice(5), dailyPeak.total_amount], value: dailyPeak.total_amount }],
+                data: [{ name: "Peak", coord: [formatDateIST(dailyPeak.day, false), dailyPeak.total_amount], value: dailyPeak.total_amount }],
               }
             : undefined,
           data: dailyItems.map((d) => d.total_amount || 0),
@@ -291,81 +292,65 @@ export default function BridgeDashboard() {
     [dailyItems, dailyPeak, payHues]
   );
 
-  // 3. Amount by programme & cycle (2-ring Sunburst — Violet / Plum family)
-  const sunburstData = useMemo(() => {
-    const byProg = new Map();
-    const shades = payHues.programmeCycle.shades;
-    for (const it of progCycleItems) {
-      const prog = it.programme || "Programme";
-      if (!byProg.has(prog)) byProg.set(prog, []);
-      byProg.get(prog).push(it);
-    }
-    return Array.from(byProg.entries()).map(([prog, items], idx) => {
-      const baseColor = shades[idx % shades.length];
-      return {
-        name: prog.length > 14 ? `${prog.slice(0, 12)}…` : prog,
-        fullName: prog,
-        itemStyle: { color: baseColor },
-        children: items.map((c, cIdx) => ({
-          name: `C${cIdx + 1}`,
-          fullName: `${prog} · ${c.cycle_name}`,
-          value: c.amount_ugx || 0,
-          declared: c.declared?.value ?? 0,
-          itemStyle: { color: shades[(idx + cIdx + 1) % shades.length] },
-        })),
-      };
-    });
-  }, [progCycleItems, payHues]);
+  // 3. Amount by programme & cycle — simple bar per cycle (no truncated names)
+  const cycleBarItems = useMemo(
+    () =>
+      [...progCycleItems].sort((a, b) =>
+        String(a.cycle_name || "").localeCompare(String(b.cycle_name || ""), undefined, { numeric: true })
+      ),
+    [progCycleItems]
+  );
 
-  const sunburstOption = useMemo(
-    () => ({
+  const cycleBarOption = useMemo(() => {
+    const maxAmt = Math.max(1, ...cycleBarItems.map((c) => Number(c.amount_ugx || 0)));
+    const shades = payHues.programmeCycle.shades;
+    return {
       tooltip: {
-        trigger: "item",
-        formatter: (p) => {
-          const d = p.data || {};
-          const title = d.fullName || d.name || "";
-          return `<b>${title}</b><br/>Amount: <b>${fmtUgx(p.value)} UGX</b>${d.declared !== undefined ? `<br/>Disbursements: <b>${d.declared}</b>` : ""}`;
+        trigger: "axis",
+        axisPointer: { type: "shadow" },
+        formatter: (params) => {
+          const idx = params?.[0]?.dataIndex ?? 0;
+          const it = cycleBarItems[idx];
+          if (!it) return "";
+          return `<b>${it.programme}</b><br/>${it.cycle_name}<br/>Declared amount: <b>${fmtUgx(it.amount_ugx)} UGX</b><br/>People on the list: <b>${fmtCell(it.declared)}</b>`;
         },
+      },
+      grid: { left: 120, right: 64, top: 10, bottom: 20 },
+      xAxis: {
+        type: "value",
+        max: Math.ceil(maxAmt * 1.15),
+        splitLine: { lineStyle: { color: GRID_LINE } },
+        axisLabel: { fontSize: 10, color: AXIS_TEXT, formatter: (v) => (v >= 1000 ? `${Math.round(v / 1000)}k` : `${v}`) },
+      },
+      yAxis: {
+        type: "category",
+        inverse: true,
+        data: cycleBarItems.map((c) => c.cycle_name || "Cycle"),
+        axisLine: { show: false },
+        axisTick: { show: false },
+        axisLabel: { fontSize: 10.5, color: PRIMARY_INK },
       },
       series: [
         {
-          type: "sunburst",
-          radius: ["18%", "92%"],
-          sort: undefined,
-          emphasis: { focus: "ancestor" },
-          itemStyle: { borderColor: "#ffffff", borderWidth: 2, borderRadius: 4 },
-          levels: [
-            {},
-            {
-              r0: "18%",
-              r: "56%",
-              label: { rotate: "tangential", fontSize: 9.5, color: "#ffffff", fontWeight: 600 },
-            },
-            {
-              r0: "58%",
-              r: "92%",
-              label: { align: "center", fontSize: 9.5, color: "#ffffff", fontWeight: 700 },
-            },
-          ],
-          data: sunburstData,
+          type: "bar",
+          barWidth: 16,
+          itemStyle: { borderRadius: [0, 6, 6, 0] },
+          label: {
+            show: true,
+            position: "right",
+            fontSize: 10,
+            fontWeight: 700,
+            color: PRIMARY_INK,
+            formatter: (p) => `${fmtUgx(p.value)} UGX`,
+          },
+          data: cycleBarItems.map((c, idx) => ({
+            value: Number(c.amount_ugx || 0),
+            itemStyle: { color: shades[idx % shades.length] },
+          })),
         },
       ],
-    }),
-    [sunburstData]
-  );
-
-  const topCycleLegend = useMemo(
-    () =>
-      [...progCycleItems]
-        .sort((a, b) => (b.amount_ugx || 0) - (a.amount_ugx || 0))
-        .slice(0, 4)
-        .map((it, idx) => ({
-          ...it,
-          shortLabel: `C${idx + 1}`,
-          color: payHues.programmeCycle.shades[idx % payHues.programmeCycle.shades.length],
-        })),
-    [progCycleItems, payHues]
-  );
+    };
+  }, [cycleBarItems, payHues]);
 
   // 4. Bank Ledger (dual overlapping humps chart rendered via BridgeLedgerHumpsCard)
   const ledgerTotals = ledgerData.totals || {};
@@ -448,15 +433,15 @@ export default function BridgeDashboard() {
         type: "gauge",
         startAngle: 180,
         endAngle: 0,
-        center: ["50%", "74%"],
-        radius: "105%",
+        center: ["50%", "64%"],
+        radius: "88%",
         pointer: { show: false },
-        progress: { show: true, width: 12, roundCap: true, itemStyle: { color } },
-        axisLine: { lineStyle: { width: 12, color: [[1, GRID_LINE]] } },
+        progress: { show: true, width: 11, roundCap: true, itemStyle: { color } },
+        axisLine: { lineStyle: { width: 11, color: [[1, GRID_LINE]] } },
         splitLine: { show: false },
         axisTick: { show: false },
         axisLabel: { show: false },
-        title: { fontSize: 10, color: AXIS_TEXT, offsetCenter: [0, "16%"] },
+        title: { fontSize: 10, color: AXIS_TEXT, offsetCenter: [0, "28%"] },
         detail: {
           valueAnimation: false,
           offsetCenter: [0, "-16%"],
@@ -510,17 +495,17 @@ export default function BridgeDashboard() {
         rows: paymentStatusRows.map((s) => [s.label, s.value, fmtUgx(s.amount)]),
       },
       daily: {
-        title: "Disbursed per Day (UGX)",
+        title: "Paid per day (UGX)",
         option: dailyOption,
-        columns: ["Date", "Disbursements", "Amount (UGX)"],
-        rows: dailyItems.map((d) => [d.day, fmtCell(d), fmtUgx(d.total_amount)]),
+        columns: ["Date (IST)", "Paid people", "Paid amount (UGX)"],
+        rows: dailyItems.map((d) => [formatDateIST(d.day, true), fmtCell(d.disbursement_count), fmtUgx(d.total_amount)]),
       },
       progCycle: {
-        title: "Amount by programme & cycle",
-        subtitle: "Cash-only envelopes (UGX)",
-        option: sunburstOption,
-        columns: ["Programme", "Cycle", "Declared", "Amount (UGX)"],
-        rows: progCycleItems.map((r) => [r.programme, r.cycle_name, fmtCell(r.declared), fmtUgx(r.amount_ugx)]),
+        title: "Amount by programme and cycle",
+        subtitle: "Declared cash per cycle (UGX)",
+        option: cycleBarOption,
+        columns: ["Programme", "Cycle", "People on the list", "Declared amount (UGX)"],
+        rows: cycleBarItems.map((r) => [r.programme, r.cycle_name, fmtCell(r.declared), fmtUgx(r.amount_ugx)]),
       },
       ledger: {
         title: "Bank Ledger (Debits vs Credits)",
@@ -528,10 +513,10 @@ export default function BridgeDashboard() {
         renderChart: () => (
           <BridgeLedgerHumpsCard ledgerData={ledgerData} loading={loading} />
         ),
-        columns: ["Time Bucket", "Debits (UGX)", "Credits (UGX)", "Debit Tx", "Credit Tx"],
+        columns: ["Time (IST)", "Debits (UGX)", "Credits (UGX)", "Debit payments", "Credit payments"],
         rows: [
           ...(ledgerData.time_steps || []).map((ts, tIdx) => [
-            ts,
+            formatDateTimeBucketIST(ts, true),
             fmtUgx((ledgerData.debits || [])[tIdx] || 0),
             fmtUgx((ledgerData.credits || [])[tIdx] || 0),
             fmtCell((ledgerData.debit_counts || [])[tIdx] || 0),
@@ -566,7 +551,7 @@ export default function BridgeDashboard() {
         columns: ["Address Type", "Status / Date", "Count"],
         rows: [
           ...(spar.by_type_status || []).map((r) => [r.address_type, r.status, fmtCell(r)]),
-          ...(spar.by_date || []).map((d) => ["Created on", d.day, fmtCell(d)]),
+          ...(spar.by_date || []).map((d) => ["Created on", formatDateIST(d.day, true), fmtCell(d)]),
           ["Bank accounts found", "Found", `${fmtCell(spar.resolved_disbursements)} of ${fmtCell(spar.total_disbursements)} entitled`],
           ["People with a SPAR link", "Active link", `${fmtCell(spar.mapped_beneficiaries)} of ${fmtCell(spar.entitled_beneficiaries)} entitled`],
           ["Entitled people without bank account", "Not paid (no account)", fmtCell(spar.unresolved_disbursements)],
@@ -574,7 +559,7 @@ export default function BridgeDashboard() {
       },
     };
     return map[expandedPanel] || null;
-  }, [expandedPanel, entitledTot, stageRadialOption, paymentStatusRows, dailyOption, dailyItems, sunburstOption, progCycleItems, ledgerData, ledgerDebTot, ledgerCredTot, ledgerDebTx, ledgerCredTx, ledgerDiff, ledgerBalance, loading, regionOption, regionItems, sparCovOption, spar, resSucPct]);
+  }, [expandedPanel, entitledTot, stageRadialOption, paymentStatusRows, dailyOption, dailyItems, cycleBarOption, cycleBarItems, ledgerData, ledgerDebTot, ledgerCredTot, ledgerDebTx, ledgerCredTx, ledgerDiff, ledgerBalance, loading, regionOption, regionItems, sparCovOption, spar, resSucPct]);
 
   const config = DASHBOARD_CONFIGS.bridge;
 
@@ -631,44 +616,24 @@ export default function BridgeDashboard() {
             )}
           </ChartPanel>
 
-          {/* 2. Disbursed per Day (smooth gradient area wave + peak marker) */}
+          {/* 2. Paid per day (UGX) */}
           <EChartCard
-            title="Disbursed per Day (UGX)"
+            title="Paid per day (UGX)"
             loading={loading}
             isEmpty={!dailyItems.length}
             option={dailyOption}
-            headerAction={<ExpandBtn title="Disbursed per Day (UGX)" onClick={(e) => openPanel("daily", e)} />}
+            headerAction={<ExpandBtn title="Paid per day (UGX)" onClick={(e) => openPanel("daily", e)} />}
           />
 
-          {/* 3. Amount by programme & cycle (Sunburst + compact top segments legend) */}
-          <ChartPanel
-            title="Amount by programme & cycle"
-            subtitle="Cash-only UGX"
-            onExpand={(e) => openPanel("progCycle", e)}
-          >
-            {loading ? (
-              <div className="empty-state" role="status">Loading…</div>
-            ) : !progCycleItems.length ? (
-              <div className="empty-state">No programme cycle amounts match filters.</div>
-            ) : (
-              <div className="ov-sunburst-wrap">
-                <div className="ov-sunburst-chart">
-                  <EChartCard title="" loading={false} isEmpty={false} option={sunburstOption} />
-                </div>
-                <div className="ov-sunburst-legend">
-                  {topCycleLegend.map((it, idx) => (
-                    <div className="ov-sunburst-item" key={`${it.programme}-${it.cycle_name}-${idx}`} title={`${it.programme} · ${it.cycle_name}: ${fmtUgx(it.amount_ugx)} UGX`}>
-                      <span className="ov-sunburst-item-name">
-                        <span className="ov-pill-dot" style={{ backgroundColor: it.color }} />
-                        <span>{it.shortLabel} · {it.programme}</span>
-                      </span>
-                      <strong>{fmtUgx(it.amount_ugx)}</strong>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
-          </ChartPanel>
+          {/* 3. Amount by programme and cycle (simple bar per cycle) */}
+          <EChartCard
+            title="Amount by programme and cycle"
+            loading={loading}
+            isEmpty={!cycleBarItems.length}
+            option={cycleBarOption}
+            headerExtra={<span className="ov-card-subtitle" style={{ marginRight: "6px" }}>{cycleBarItems[0]?.programme || "Cash cycles"}</span>}
+            headerAction={<ExpandBtn title="Amount by programme and cycle" onClick={(e) => openPanel("progCycle", e)} />}
+          />
 
           {/* 4. Bank Ledger (Debits vs Credits dual overlapping humps) */}
           <ChartPanel
@@ -679,22 +644,15 @@ export default function BridgeDashboard() {
             <BridgeLedgerHumpsCard ledgerData={ledgerData} loading={loading} />
           </ChartPanel>
 
-          {/* 5. Paid people by region & settlement (pill progress bars with value knobs) */}
-          <ChartPanel
+          {/* 5. Paid people by region & settlement */}
+          <EChartCard
             title="Paid people by region & settlement"
-            subtitle="Counts paid people; unpaid entitled shown alongside"
-            onExpand={(e) => openPanel("byRegion", e)}
-          >
-            {loading ? (
-              <div className="empty-state" role="status">Loading…</div>
-            ) : !topSettlements.length ? (
-              <div className="empty-state">No region data matches filters.</div>
-            ) : (
-              <div style={{ width: "100%", height: "100%", minHeight: "215px" }}>
-                <EChartCard title="" loading={false} isEmpty={false} option={regionOption} />
-              </div>
-            )}
-          </ChartPanel>
+            loading={loading}
+            isEmpty={!topSettlements.length}
+            option={regionOption}
+            headerExtra={<span className="ov-card-subtitle" style={{ marginRight: "6px" }}>Paid vs unpaid</span>}
+            headerAction={<ExpandBtn title="Paid people by region & settlement" onClick={(e) => openPanel("byRegion", e)} />}
+          />
 
           {/* 6. SPAR mapped details (two semi-circle arc gauges + count chips) */}
           <ChartPanel

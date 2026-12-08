@@ -1,15 +1,11 @@
 import React, { useMemo } from "react";
 import { AXIS_TEXT, PANEL_HUES, PRIMARY_INK } from "../config/paletteTokens.js";
-import { fmtCell } from "../utils/formatters.js";
+import { fmtCell, formatDateTimeBucketIST } from "../utils/formatters.js";
 import EChartCard from "./EChartCard.jsx";
 
-function formatBucketLabel(ts, stepUnit) {
+function formatBucketLabel(ts) {
   if (!ts) return "";
-  if (stepUnit === "hour") {
-    const m = ts.match(/^\d{4}-(\d{2}-\d{2})\s+(\d{2})/);
-    return m ? `${m[1]} ${m[2]}h` : ts.slice(5, 13);
-  }
-  return ts.slice(5);
+  return formatDateTimeBucketIST(ts, false);
 }
 
 export default function BridgeLedgerHumpsCard({
@@ -65,11 +61,12 @@ export default function BridgeLedgerHumpsCard({
           const cVal = Number(credits[idx] || 0).toLocaleString();
           const dCnt = fmtCell(debitCounts[idx]);
           const cCnt = fmtCell(creditCounts[idx]);
+          const tsLabel = formatDateTimeBucketIST(ts, true);
           return (
-            `<b>${ts}</b><br/>` +
+            `<b>${tsLabel}</b><br/>` +
             `<span style="font-size:11px">Unit: UGX · PBMS programme cycles</span><br/>` +
-            `Debits: <b>${dVal} UGX</b> (${dCnt} tx)<br/>` +
-            `Credits: <b>${cVal} UGX</b> (${cCnt} tx)`
+            `Debits: <b>${dVal} UGX</b> (${dCnt} payments)<br/>` +
+            `Credits: <b>${cVal} UGX</b> (${cCnt} payments)`
           );
         },
       },

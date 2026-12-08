@@ -192,6 +192,42 @@ class TestBridgeMetrics(unittest.TestCase):
         self.assertEqual(m["total_paid_ugx"]["value"], ledger["totals"]["debit_ugx"])
         self.assertEqual(m["total_paid_ugx"]["value"], sum(daily_paid.values()))
 
+    def test_language_check_no_jargon_or_raw_codes(self):
+        import os
+        import re
+
+        m = compute_cash_bridge_metrics(
+            [
+                {
+                    "beneficiary_id": "p1",
+                    "disbursement_quantity": 1000.0,
+                    "sponsor_bank_dispatch_status": "PROCESSED",
+                    "bank_account_number": "ACC-1",
+                    "has_recon": True,
+                    "reversal_found": False,
+                }
+            ]
+        )
+        labels = [s["label"] for s in m["stages"]]
+        forbidden = ("CASH_DIGITAL", "PENDING", "COMMODITY", "SENT_TO_BANK", "UNRESOLVED_OR_PENDING", "FA_RESOLVED", "None", "null", "UTC", "TBD", "TODO", "PLACEHOLDER")
+        for lbl in labels:
+            self.assertNotIn("_", lbl, f"Underscore in stage label: {lbl}")
+            for tok in forbidden:
+                self.assertNotIn(tok, lbl, f"Forbidden token {tok} in {lbl}")
+
+        root = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
+        with open(os.path.join(root, "ui", "src", "config", "dashboards.js"), encoding="utf-8") as f:
+            dash_js = f.read()
+        with open(os.path.join(root, "ui", "src", "components", "BridgeDashboard.jsx"), encoding="utf-8") as f:
+            br_jsx = f.read()
+
+        self.assertNotIn("Goal: Aggregates only", br_jsx)
+        m_footer = re.search(r'id:\s*"bridge".*?footerGoal:\s*"([^"]+)"', dash_js, flags=re.S)
+        self.assertIsNotNone(m_footer)
+        self.assertEqual(m_footer.group(1), "No personal data is shown. Fictional demo data.")
+        for raw in ("CASH_DIGITAL", "COMMODITY", "SENT_TO_BANK", "UNRESOLVED_OR_PENDING", "TBD", "PLACEHOLDER", "UTC"):
+            self.assertNotIn(raw, br_jsx)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -61,22 +61,21 @@ export const DASHBOARD_CONFIGS = {
   bridge: {
     id: "bridge",
     title: "G2P Bridge Dashboard",
-    subtitle: "G2P Bridge disbursements and bank reconciliation",
+    subtitle: "G2P Bridge payments and bank matching",
     brandTitle: "Refugee Uganda",
     brandSub: "Staff Analytics",
     roleChip: "Payments Analyst",
     chartTypes: [
       { id: "payment_status", chartType: "polar-bar" },
       { id: "daily_disbursed", chartType: "area-line" },
-      { id: "programme_cycle", chartType: "sunburst" },
+      { id: "programme_cycle", chartType: "cycle-bar" },
       { id: "bank_ledger", chartType: "overlap-humps" },
       { id: "by_region", chartType: "pill-bar-scatter" },
       { id: "spar_details", chartType: "dual-gauge" },
     ],
     filtersAriaLabel: "Payments Filters",
     sideCardText: "Uganda Refugee Bridge · More data. Better decisions.",
-    footerGoal:
-      "Goal: Aggregates only (no beneficiary IDs, account numbers, or financial addresses) · Cash-only: commodity excluded · Fictional demo data",
+    footerGoal: "No personal data is shown. Fictional demo data.",
     filterDefs: [
       { key: "programme", id: "br-prog", label: "Programme", metaKey: "programmes" },
       { key: "benefit_code", id: "br-code", label: "Benefit code", metaKey: "benefit_codes" },
