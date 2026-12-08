@@ -4,7 +4,7 @@ import { formatCodeLabel } from "../config/labels.js";
 import { AXIS_TEXT, GRID_LINE, PANEL_HUES, PRIMARY_INK, SEMANTIC_COLORS } from "../config/paletteTokens.js";
 import { buildQuery, fetchJson, fmtCell, formatDateIST, formatTimeIST, isSmallGroup } from "../utils/formatters.js";
 import { buildKitBoxRows } from "../utils/bridgeChartHelpers.js";
-import { CycleCylindersChart, PeopleWaffleChart, WarehouseArrowBarsChart } from "./BridgeRevision4Charts.jsx";
+import { CycleCylindersChart, PeopleHoneycombChart, WarehouseArrowBarsChart } from "./BridgeRevision4Charts.jsx";
 import ChartPanel from "./shared/ChartPanel.jsx";
 import DashboardShell from "./shared/DashboardShell.jsx";
 import EChartCard from "./EChartCard.jsx";
@@ -1073,7 +1073,7 @@ export default function BridgeDashboard() {
               {loading ? (
                 <div className="empty-state" role="status">Loading…</div>
               ) : (
-                <PeopleWaffleChart
+                <PeopleHoneycombChart
                   onListTot={onListTot}
                   entitledTot={entitledTot}
                   withAcctTot={withAcctTot}

@@ -119,64 +119,135 @@ export function buildKitBoxRows(agencies = []) {
   return { kitsPerBox, rows };
 }
 
+// Dashboard Theme Palette (from ui/src/styles/palette.css & overview.css)
+export const DASHBOARD_THEME_COLORS = {
+  blue900: "#0f2f63", // Sidebar navy / header start
+  blue800: "#123f83", // Sidebar/header mid
+  blue700: "#1764c0", // Primary button blue / header end
+  blue600: "#1d72d6", // Royal blue highlight
+  blue100: "#dce8f6", // Pale blue tint
+  blue50: "#eff6ff",  // Softest blue tint
+  ugBlack: "#000000", // Uganda flag black
+  ugGold: "#fcdc04",  // Uganda flag gold
+  ugRed: "#d90000",   // Uganda flag red
+  skyAccent: "#0284c7", // Sky KPI tile accent
+  textPrimary: "#173456", // Card primary dark navy ink
+  textMuted: "#4a607a",   // Card muted text
+  bgCard: "#ffffff",      // Card background
+  charcoalFill: "#f1f5f9", // Lighter charcoal tint for dropped group
+  redTintBg: "#fef2f2",    // Lighter flag-red tint for dropped group
+  redDarkInk: "#991b1b",   // High-contrast dark red ink
+};
+
 export const ARROW_BAR_RAMP = [
-  { top: "#84CC16", bottom: "#4D7C0F", pill: "#4D7C0F" }, // lime-green
-  { top: "#22C55E", bottom: "#15803D", pill: "#15803D" }, // emerald-green
-  { top: "#10B981", bottom: "#047857", pill: "#047857" }, // emerald
-  { top: "#14B8A6", bottom: "#0F766E", pill: "#0F766E" }, // teal
-  { top: "#0D9488", bottom: "#115E59", pill: "#115E59" }, // deep teal
+  { top: "#1764c0", bottom: "#0f2f63", pill: "#0f2f63" }, // dashboard royal blue -> navy
 ];
 
 /**
- * Build People Grid (waffle) squares for "Where people drop out".
- * Order: Paid and confirmed, Entitled but no registered bank account, Not entitled.
- * Automatic round scale so total squares <= 400; partial last square at 45% opacity.
+ * Build 6-hexagon Honeycomb data for "Where people drop out".
+ * Uses ONLY dashboard-theme colours (navy, royal blue, sky blue, flag gold, charcoal, flag red).
+ * Dropped groups use a lighter/outlined version of their colour.
  */
-export function buildPeopleWaffleData(onListTot = 0, entitledTot = 0, withAcctTot = 0, paidConfirmedTot = 0) {
+export function buildPeopleHoneycombData(onListTot = 0, entitledTot = 0, withAcctTot = 0, paidConfirmedTot = 0) {
   const onList = Math.max(0, Number(onListTot || 0));
   const entitled = Math.max(0, Number(entitledTot || 0));
   const withAcct = Math.max(0, Number(withAcctTot || 0));
   const paid = Math.max(0, Number(paidConfirmedTot || 0));
-
-  const noAccount = Math.max(0, entitled - withAcct);
   const notEntitled = Math.max(0, onList - entitled);
-  // Any intermediate in-flight people (withAcct - paid) stay grouped if > 0, else 0
-  const inFlight = Math.max(0, withAcct - paid);
+  const noAccount = Math.max(0, entitled - withAcct);
 
-  const rawGroups = [
-    { key: "paid", label: "Paid and confirmed", count: paid, color: "#BE123C" },
-    ...(inFlight > 0 ? [{ key: "inflight", label: "Payment sent (awaiting confirmation)", count: inFlight, color: "#E11D48" }] : []),
-    { key: "no_account", label: "No registered bank account", count: noAccount, color: "#FB7185" },
-    { key: "not_entitled", label: "Not entitled", count: notEntitled, color: "#CBD5E1" },
+  const pctOfList = (n) => (onList > 0 ? Math.round((1000 * n) / onList) / 10 : 0);
+
+  const hexagons = [
+    {
+      key: "on_list",
+      label: "On the list",
+      shortLabel: "On the list",
+      count: onList,
+      pct: pctOfList(onList),
+      dropped: false,
+      fill: DASHBOARD_THEME_COLORS.blue900,
+      stroke: DASHBOARD_THEME_COLORS.blue900,
+      textColor: "#ffffff",
+      col: 0,
+      row: 0,
+    },
+    {
+      key: "not_entitled",
+      label: "Not entitled",
+      shortLabel: "Not entitled",
+      count: notEntitled,
+      pct: pctOfList(notEntitled),
+      dropped: true,
+      fill: DASHBOARD_THEME_COLORS.charcoalFill,
+      stroke: DASHBOARD_THEME_COLORS.textMuted,
+      textColor: DASHBOARD_THEME_COLORS.textPrimary,
+      col: 0,
+      row: 1,
+    },
+    {
+      key: "entitled",
+      label: "Entitled",
+      shortLabel: "Entitled",
+      count: entitled,
+      pct: pctOfList(entitled),
+      dropped: false,
+      fill: DASHBOARD_THEME_COLORS.blue700,
+      stroke: DASHBOARD_THEME_COLORS.blue700,
+      textColor: "#ffffff",
+      col: 1,
+      row: 0.5,
+    },
+    {
+      key: "with_account",
+      label: "With a bank account",
+      shortLabel: "With account",
+      count: withAcct,
+      pct: pctOfList(withAcct),
+      dropped: false,
+      fill: DASHBOARD_THEME_COLORS.skyAccent,
+      stroke: DASHBOARD_THEME_COLORS.skyAccent,
+      textColor: "#ffffff",
+      col: 2,
+      row: 0,
+    },
+    {
+      key: "no_account",
+      label: "No registered bank account",
+      shortLabel: "No account",
+      count: noAccount,
+      pct: pctOfList(noAccount),
+      dropped: true,
+      fill: DASHBOARD_THEME_COLORS.redTintBg,
+      stroke: DASHBOARD_THEME_COLORS.ugRed,
+      textColor: DASHBOARD_THEME_COLORS.redDarkInk,
+      col: 2,
+      row: 1,
+    },
+    {
+      key: "paid",
+      label: "Paid and confirmed",
+      shortLabel: "Paid & conf.",
+      count: paid,
+      pct: pctOfList(paid),
+      dropped: false,
+      fill: DASHBOARD_THEME_COLORS.ugGold,
+      stroke: "#ca8a04",
+      textColor: DASHBOARD_THEME_COLORS.textPrimary,
+      col: 3,
+      row: 0.5,
+    },
   ];
 
-  const niceScales = [1, 2, 5, 10, 20, 25, 50, 100, 200, 250, 500, 1000, 2000, 5000];
-  let peoplePerSquare = 1;
-  for (const s of niceScales) {
-    const estSquares = rawGroups.reduce((sum, g) => sum + Math.ceil(g.count / s), 0);
-    if (estSquares <= 400) {
-      peoplePerSquare = s;
-      break;
-    }
-    peoplePerSquare = s;
-  }
+  return { onList, hexagons };
+}
 
-  const squares = [];
-  const groups = rawGroups.map((g) => {
-    const full = Math.floor(g.count / peoplePerSquare);
-    const rem = g.count % peoplePerSquare;
-    const hasPartial = rem > 0;
-    const pct = onList > 0 ? Math.round((1000 * g.count) / onList) / 10 : 0;
-    for (let i = 0; i < full; i++) {
-      squares.push({ group: g.key, label: g.label, color: g.color, partial: false, count: g.count, pct });
-    }
-    if (hasPartial) {
-      squares.push({ group: g.key, label: g.label, color: g.color, partial: true, count: g.count, pct, rem });
-    }
-    return { ...g, pct, fullSquares: full, hasPartial };
-  });
-
-  return { onList, peoplePerSquare, groups, squares };
+export function honeycombNumberFontSize(count) {
+  const digits = Number(count || 0).toLocaleString().length;
+  if (digits <= 4) return 18;
+  if (digits <= 7) return 15;
+  if (digits <= 10) return 12.5;
+  return 11;
 }
 
 function cycleSortKey(c, idx) {
@@ -271,16 +342,16 @@ export function buildWarehouseArrowData(warehouses = [], sankeyLinks = []) {
 
 export const VIEW_COLOUR_FAMILIES = {
   inkind: {
-    arrowBars: "green-teal",
+    arrowBars: "dashboard-navy-gold", // shared dashboard theme colours
     warehouseDonut: "blue",
     agencyBoxes: "violet",
     campsBar: "magenta",
     cyclesArea: "amber",
   },
   cash: {
-    dropoutWaffle: "rose-coral",
+    dropoutHoneycomb: "dashboard-theme", // shared dashboard theme colours
     dailyArea: "teal",
-    cycleCylinders: "amber",
+    cycleCylinders: "dashboard-blue", // shared dashboard theme colours
     bankCards: "blue",
     regionBars: "green-indigo",
     accountsGauge: "amber-green-gauge",

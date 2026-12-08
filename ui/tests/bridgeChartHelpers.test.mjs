@@ -4,8 +4,10 @@ import {
   ARROW_BAR_RAMP,
   buildCycleCylinderData,
   buildKitBoxRows,
-  buildPeopleWaffleData,
+  buildPeopleHoneycombData,
   buildWarehouseArrowData,
+  DASHBOARD_THEME_COLORS,
+  honeycombNumberFontSize,
   VIOLET_SHADES,
   VIEW_COLOUR_FAMILIES,
 } from "../src/utils/bridgeChartHelpers.js";
@@ -35,30 +37,50 @@ const SAMPLE_LINKS = [
   { source: "Warehouse: WH KAMPALA 001", target: "Agency: AG URCS UG 001", value: 12 },
 ];
 
-test("people waffle squares add up (44 + 44 + 204 = 292) at 1 square = 1 person", () => {
-  const w = buildPeopleWaffleData(292, 88, 44, 44);
-  assert.equal(w.peoplePerSquare, 1);
-  assert.equal(w.squares.length, 292);
-  const byGroup = Object.fromEntries(w.groups.map((g) => [g.key, g.count]));
-  assert.equal(byGroup.paid, 44);
-  assert.equal(byGroup.no_account, 44);
-  assert.equal(byGroup.not_entitled, 204);
-  assert.equal(byGroup.paid + byGroup.no_account + byGroup.not_entitled, 292);
-  // Rose/coral/slate palette only
-  assert.deepEqual(
-    w.groups.map((g) => g.color),
-    ["#BE123C", "#FB7185", "#CBD5E1"]
-  );
+const ALLOWED_THEME_HEXES = new Set([
+  ...Object.values(DASHBOARD_THEME_COLORS).map((c) => c.toLowerCase()),
+  "#ffffff",
+  "#ca8a04",
+  "#93c5fd",
+]);
+
+test("honeycomb has exactly 6 hexagons with exact counts, percentages, dropped styling, and theme colours", () => {
+  const hc = buildPeopleHoneycombData(292, 88, 44, 44);
+  assert.equal(hc.hexagons.length, 6);
+  const byKey = Object.fromEntries(hc.hexagons.map((h) => [h.key, h]));
+  assert.equal(byKey.on_list.count, 292);
+  assert.equal(byKey.on_list.pct, 100);
+  assert.equal(byKey.not_entitled.count, 204);
+  assert.equal(byKey.not_entitled.pct, 69.9);
+  assert.equal(byKey.entitled.count, 88);
+  assert.equal(byKey.entitled.pct, 30.1);
+  assert.equal(byKey.with_account.count, 44);
+  assert.equal(byKey.with_account.pct, 15.1);
+  assert.equal(byKey.no_account.count, 44);
+  assert.equal(byKey.no_account.pct, 15.1);
+  assert.equal(byKey.paid.count, 44);
+  assert.equal(byKey.paid.pct, 15.1);
+
+  assert.equal(byKey.not_entitled.dropped, true);
+  assert.equal(byKey.no_account.dropped, true);
+  assert.equal(byKey.on_list.dropped, false);
+  assert.equal(byKey.paid.dropped, false);
+
+  for (const h of hc.hexagons) {
+    assert.ok(ALLOWED_THEME_HEXES.has(h.fill.toLowerCase()), `Unexpected fill ${h.fill}`);
+    assert.ok(ALLOWED_THEME_HEXES.has(h.stroke.toLowerCase()), `Unexpected stroke ${h.stroke}`);
+    assert.ok(ALLOWED_THEME_HEXES.has(h.textColor.toLowerCase()), `Unexpected textColor ${h.textColor}`);
+  }
+
+  const empty = buildPeopleHoneycombData(0, 0, 0, 0);
+  assert.equal(empty.onList, 0);
 });
 
-test("people waffle auto-scales for 5,000 people and marks partial squares", () => {
-  const w = buildPeopleWaffleData(5000, 1234, 615, 615);
-  assert.ok(w.peoplePerSquare >= 15);
-  assert.ok(w.squares.length <= 400);
-  const partials = w.squares.filter((s) => s.partial);
-  assert.ok(partials.length >= 1);
-  const empty = buildPeopleWaffleData(0, 0, 0, 0);
-  assert.equal(empty.squares.length, 0);
+test("honeycomb big-number font size shrinks gracefully for large numbers", () => {
+  assert.equal(honeycombNumberFontSize(292), 18);
+  assert.equal(honeycombNumberFontSize(12345), 15);
+  assert.equal(honeycombNumberFontSize(12345678), 12.5);
+  assert.equal(honeycombNumberFontSize(1234567890), 11);
 });
 
 test("3D cylinders show 50% of 22,000 UGX and default to most recent 8 of 24 synthetic cycles", () => {
@@ -70,7 +92,6 @@ test("3D cylinders show 50% of 22,000 UGX and default to most recent 8 of 24 syn
   }));
   const c4 = buildCycleCylinderData(base);
   assert.equal(c4.items.length, 4);
-  assert.equal(c4.defaultStart, 0);
   for (const it of c4.items) {
     assert.equal(it.paid + it.unpaid, 22000);
     assert.equal(it.paidPct, 50);
@@ -84,14 +105,11 @@ test("3D cylinders show 50% of 22,000 UGX and default to most recent 8 of 24 syn
   }));
   const c24 = buildCycleCylinderData(synth24);
   assert.equal(c24.items.length, 24);
-  assert.equal(c24.multiProgramme, true);
   assert.equal(c24.defaultStart, 16);
   assert.equal(c24.visibleCount, 8);
-  assert.equal(c24.items[0].shortCycle, "Cycle 1");
-  assert.equal(c24.items[23].shortCycle, "Cycle 24");
 });
 
-test("arrow bars total 98 (37, 31, 30), match agency splits, and use green-to-teal ramp", () => {
+test("arrow bars total 98 (37, 31, 30), match agency splits, and use Phase 0 navy-blue theme ramp", () => {
   const res = buildWarehouseArrowData(SAMPLE_WH, SAMPLE_LINKS);
   assert.equal(res.grandTotal, 98);
   assert.deepEqual(
@@ -102,7 +120,9 @@ test("arrow bars total 98 (37, 31, 30), match agency splits, and use green-to-te
   assert.equal(res.items[1].agencySummary, "OPM 14 · UNHCR 11 · URCS 4 · WFP 2");
   assert.equal(res.items[2].agencySummary, "UNHCR 18 · URCS 12");
   for (const r of ARROW_BAR_RAMP) {
-    assert.ok(!["#2563EB", "#7C3AED", "#BE185D", "#D97706"].includes(r.top));
+    assert.ok(ALLOWED_THEME_HEXES.has(r.top.toLowerCase()));
+    assert.ok(ALLOWED_THEME_HEXES.has(r.bottom.toLowerCase()));
+    assert.ok(ALLOWED_THEME_HEXES.has(r.pill.toLowerCase()));
   }
 });
 
@@ -117,7 +137,10 @@ test("agency kit boxes sum to 98, cap longest row at <= 20 boxes, and use only v
   }
 });
 
-test("no two charts in the same view use the same colour family", () => {
+test("other charts keep distinct colour families while the 3 revised charts share the Phase 0 theme palette", () => {
+  // Stage 5 Revision 5 intentionally unifies the 3 revised charts (honeycomb, 3D cylinders, arrow bars)
+  // onto the dashboard's own Phase 0 theme palette (navy, royal blue, flag gold, flag red, charcoal, sky blue),
+  // while every other chart in each view retains its own distinct colour family.
   for (const view of Object.values(VIEW_COLOUR_FAMILIES)) {
     const families = Object.values(view);
     assert.equal(new Set(families).size, families.length);

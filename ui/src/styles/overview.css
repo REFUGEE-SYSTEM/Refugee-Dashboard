@@ -763,15 +763,14 @@
   margin-top: -2px;
 }
 
-/* Cash: People Grid (waffle) */
-.ov-waffle-wrap {
+/* Cash: People Honeycomb */
+.ov-honeycomb-wrap {
   display: flex;
-  flex-direction: column;
-  justify-content: space-between;
-  gap: 6px;
+  align-items: center;
+  justify-content: center;
   flex: 1;
   min-height: 0;
-  padding-top: 2px;
+  padding: 2px 0;
 }
 
 .ov-waffle-legend {
@@ -862,7 +861,7 @@
 .ov-cyl-amt {
   font-size: 9.5px;
   font-weight: 700;
-  color: #92400e;
+  color: var(--text-primary);
   white-space: nowrap;
   margin-bottom: 1px;
 }
@@ -870,7 +869,7 @@
 .ov-cyl-leader {
   width: 1px;
   height: 7px;
-  background: #d97706;
+  background: var(--blue-700);
   opacity: 0.65;
   margin-bottom: 1px;
 }
@@ -878,7 +877,7 @@
 .ov-cyl-lbl {
   font-size: 10px;
   font-weight: 700;
-  color: #0f172a;
+  color: var(--text-primary);
   margin-top: 3px;
   white-space: nowrap;
   overflow: hidden;
@@ -893,12 +892,12 @@
   gap: 8px;
   padding-top: 4px;
   font-size: 10px;
-  color: #64748b;
+  color: var(--text-muted);
 }
 
 .ov-cyl-slider {
   flex: 1;
-  accent-color: #d97706;
+  accent-color: var(--blue-700);
   height: 4px;
 }
 

@@ -1,43 +1,95 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   buildCycleCylinderData,
-  buildPeopleWaffleData,
+  buildPeopleHoneycombData,
   buildWarehouseArrowData,
+  DASHBOARD_THEME_COLORS,
+  honeycombNumberFontSize,
 } from "../utils/bridgeChartHelpers.js";
 
-export function PeopleWaffleChart({ onListTot, entitledTot, withAcctTot, paidConfirmedTot }) {
-  const waffle = useMemo(
-    () => buildPeopleWaffleData(onListTot, entitledTot, withAcctTot, paidConfirmedTot),
+function hexPoints(cx, cy, r) {
+  const pts = [];
+  for (let i = 0; i < 6; i++) {
+    const angle = (Math.PI / 180) * (60 * i);
+    pts.push(`${(cx + r * Math.cos(angle)).toFixed(1)},${(cy + r * Math.sin(angle)).toFixed(1)}`);
+  }
+  return pts.join(" ");
+}
+
+export function PeopleHoneycombChart({ onListTot, entitledTot, withAcctTot, paidConfirmedTot }) {
+  const hc = useMemo(
+    () => buildPeopleHoneycombData(onListTot, entitledTot, withAcctTot, paidConfirmedTot),
     [onListTot, entitledTot, withAcctTot, paidConfirmedTot]
   );
 
-  if (!waffle.onList) {
+  if (!hc.onList) {
     return <div className="empty-state">No data</div>;
   }
 
+  const R = 50;
+  const H = Math.sqrt(3) * R;
+  const stepX = 1.5 * R + 3;
+  const stepY = H + 4;
+
   return (
-    <div className="ov-waffle-wrap">
-      <div className="ov-waffle-legend">
-        {waffle.groups.map((g) => (
-          <span key={g.key} className="ov-waffle-legend-item" title={`${g.label}: ${g.count.toLocaleString()} people (${g.pct}% of list)`}>
-            <i className="ov-waffle-swatch" style={{ background: g.color }} />
-            {g.label} ({g.count.toLocaleString()})
-          </span>
-        ))}
-      </div>
-      <div className="ov-waffle-grid" role="img" aria-label={`People grid showing ${waffle.onList} people`}>
-        {waffle.squares.map((sq, idx) => (
-          <span
-            key={`${sq.group}-${idx}`}
-            className={`ov-waffle-sq ${sq.partial ? "ov-waffle-sq--partial" : ""}`}
-            style={{ background: sq.color }}
-            title={`${sq.label}: ${sq.count.toLocaleString()} people (${sq.pct}% of list)`}
-          />
-        ))}
-      </div>
-      <div className="ov-waffle-note">
-        1 square = {waffle.peoplePerSquare.toLocaleString()} {waffle.peoplePerSquare === 1 ? "person" : "people"}
-      </div>
+    <div className="ov-honeycomb-wrap">
+      <svg
+        width="100%"
+        height="100%"
+        viewBox="0 0 364 190"
+        preserveAspectRatio="xMidYMid meet"
+        role="img"
+        aria-label={`Where people drop out: ${hc.onList.toLocaleString()} on the list`}
+      >
+        {hc.hexagons.map((hx) => {
+          const cx = 58 + hx.col * stepX;
+          const cy = 50 + hx.row * stepY;
+          const numSize = honeycombNumberFontSize(hx.count);
+          return (
+            <g key={hx.key} className="ov-hex-item" data-dropped={hx.dropped ? "true" : "false"}>
+              <title>{`${hx.label}: ${hx.count.toLocaleString()} people (${hx.pct}% of list)`}</title>
+              <polygon
+                points={hexPoints(cx, cy, R)}
+                fill={hx.fill}
+                stroke={hx.stroke}
+                strokeWidth={hx.dropped ? 2 : 1.5}
+                strokeDasharray={hx.dropped ? "4 2" : undefined}
+              />
+              <text
+                x={cx}
+                y={cy - 10}
+                textAnchor="middle"
+                fontSize={numSize}
+                fontWeight="800"
+                fill={hx.textColor}
+              >
+                {hx.count.toLocaleString()}
+              </text>
+              <text
+                x={cx}
+                y={cy + 9}
+                textAnchor="middle"
+                fontSize="11"
+                fontWeight="700"
+                fill={hx.textColor}
+              >
+                {hx.shortLabel}
+              </text>
+              <text
+                x={cx}
+                y={cy + 25}
+                textAnchor="middle"
+                fontSize="11"
+                fontWeight="700"
+                fill={hx.textColor}
+                opacity="0.9"
+              >
+                {hx.pct}%
+              </text>
+            </g>
+          );
+        })}
+      </svg>
     </div>
   );
 }
@@ -84,8 +136,8 @@ export function CycleCylindersChart({ cycleRows }) {
   return (
     <div className="ov-cyl-wrap">
       <div className="ov-cycle-donuts-legend">
-        <span><i style={{ background: "#D97706" }} />Paid</span>
-        <span><i style={{ background: "#FDE68A" }} />Not paid: no account</span>
+        <span><i style={{ background: DASHBOARD_THEME_COLORS.blue700 }} />Paid</span>
+        <span><i style={{ background: DASHBOARD_THEME_COLORS.blue100, border: "1px solid #93c5fd" }} />Not paid: no account</span>
       </div>
       <div className="ov-cyl-scroll" ref={scrollRef} onScroll={handleScroll}>
         <div
@@ -100,7 +152,7 @@ export function CycleCylindersChart({ cycleRows }) {
             const topY = svgH - totalH - 8;
             const botY = svgH - 8;
             const paidTopY = botY - paidH;
-            const gradId = `cyl-amber-${idx}`;
+            const gradId = `cyl-blue-${idx}`;
             return (
               <div
                 key={`${it.programme}-${it.cycleName}-${idx}`}
@@ -116,32 +168,32 @@ export function CycleCylindersChart({ cycleRows }) {
                 <svg width="56" height={svgH} viewBox={`0 0 56 ${svgH}`} aria-hidden="true">
                   <defs>
                     <linearGradient id={gradId} x1="0" y1="0" x2="1" y2="0">
-                      <stop offset="0%" stopColor="#B45309" />
-                      <stop offset="50%" stopColor="#F59E0B" />
-                      <stop offset="100%" stopColor="#D97706" />
+                      <stop offset="0%" stopColor={DASHBOARD_THEME_COLORS.blue900} />
+                      <stop offset="50%" stopColor={DASHBOARD_THEME_COLORS.blue700} />
+                      <stop offset="100%" stopColor={DASHBOARD_THEME_COLORS.blue800} />
                     </linearGradient>
                     <filter id={`cyl-sh-${idx}`} x="-10%" y="-10%" width="120%" height="120%">
-                      <feDropShadow dx="0" dy="2" stdDeviation="2" floodColor="#78350F" floodOpacity="0.18" />
+                      <feDropShadow dx="0" dy="2" stdDeviation="2" floodColor={DASHBOARD_THEME_COLORS.blue900} floodOpacity="0.16" />
                     </filter>
                   </defs>
-                  {/* Full entitled pale cylinder */}
+                  {/* Full entitled pale blue cylinder */}
                   <g filter={`url(#cyl-sh-${idx})`}>
                     <path
                       d={`M6,${topY} L6,${botY} A22,6 0 0,0 50,${botY} L50,${topY} Z`}
-                      fill="#FEF3C7"
-                      stroke="#FCD34D"
+                      fill={DASHBOARD_THEME_COLORS.blue50}
+                      stroke={DASHBOARD_THEME_COLORS.blue100}
                       strokeWidth="1"
                     />
-                    <ellipse cx="28" cy={topY} rx="22" ry="6" fill="#FDE68A" stroke="#FCD34D" strokeWidth="1" />
+                    <ellipse cx="28" cy={topY} rx="22" ry="6" fill={DASHBOARD_THEME_COLORS.blue100} stroke="#93c5fd" strokeWidth="1" />
                   </g>
-                  {/* Paid filled amber lower portion */}
+                  {/* Paid filled navy-to-royal-blue lower portion */}
                   {paidH > 0 && (
                     <g>
                       <path
                         d={`M6,${paidTopY} L6,${botY} A22,6 0 0,0 50,${botY} L50,${paidTopY} Z`}
                         fill={`url(#${gradId})`}
                       />
-                      <ellipse cx="28" cy={paidTopY} rx="22" ry="6" fill="#FBBF24" />
+                      <ellipse cx="28" cy={paidTopY} rx="22" ry="6" fill={DASHBOARD_THEME_COLORS.blue600} />
                     </g>
                   )}
                   <text
@@ -150,7 +202,7 @@ export function CycleCylindersChart({ cycleRows }) {
                     textAnchor="middle"
                     fontSize="12"
                     fontWeight="800"
-                    fill={paidH > totalH * 0.45 ? "#FFFFFF" : "#78350F"}
+                    fill={paidH > totalH * 0.45 ? "#FFFFFF" : DASHBOARD_THEME_COLORS.textPrimary}
                   >
                     {it.paidPct}%
                   </text>
@@ -202,7 +254,7 @@ export function WarehouseArrowBarsChart({ warehouses, sankeyLinks }) {
   const svgH = topPad + plotH + 8;
 
   const maxKits = Math.max(1, ...data.items.map((d) => d.kits));
-  const yCeil = Math.ceil(maxKits * 1.2 / 5) * 5 || 10;
+  const yCeil = Math.ceil((maxKits * 1.2) / 5) * 5 || 10;
   const ticks = [0, Math.round(yCeil * 0.25), Math.round(yCeil * 0.5), Math.round(yCeil * 0.75), yCeil];
 
   const barCoords = data.items.map((it, idx) => {
@@ -213,7 +265,6 @@ export function WarehouseArrowBarsChart({ warehouses, sankeyLinks }) {
     return { ...it, cx, topY, botY, h };
   });
 
-  // Smooth path joining bar tops (above the arrow tip)
   const linePts = barCoords.map((b) => ({ x: b.cx, y: Math.max(12, b.topY - 8) }));
   let pathD = "";
   linePts.forEach((pt, idx) => {
@@ -255,12 +306,10 @@ export function WarehouseArrowBarsChart({ warehouses, sankeyLinks }) {
             aria-label={`Kits by warehouse and agency totaling ${data.grandTotal} kits`}
           >
             <defs>
-              {barCoords.map((b, idx) => (
-                <linearGradient key={idx} id={`arr-grad-${idx}`} x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0%" stopColor={b.ramp.top} />
-                  <stop offset="100%" stopColor={b.ramp.bottom} />
-                </linearGradient>
-              ))}
+              <linearGradient id="arr-grad-navy" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stopColor={DASHBOARD_THEME_COLORS.blue700} />
+                <stop offset="100%" stopColor={DASHBOARD_THEME_COLORS.blue900} />
+              </linearGradient>
             </defs>
             {/* Horizontal guide lines & y ticks */}
             {ticks.map((t) => {
@@ -268,14 +317,14 @@ export function WarehouseArrowBarsChart({ warehouses, sankeyLinks }) {
               return (
                 <g key={t}>
                   <line x1={leftPad} y1={y} x2={svgW - rightPad} y2={y} stroke="#E2E8F0" strokeWidth="1" />
-                  <text x={leftPad - 6} y={y + 3} textAnchor="end" fontSize="9.5" fill="#64748B">
+                  <text x={leftPad - 6} y={y + 3} textAnchor="end" fontSize="9.5" fill={DASHBOARD_THEME_COLORS.textMuted}>
                     {t}
                   </text>
                 </g>
               );
             })}
-            {/* Arrow/house-topped bars */}
-            {barCoords.map((b, idx) => {
+            {/* Arrow/house-topped bars in navy-to-royal-blue gradient */}
+            {barCoords.map((b) => {
               const halfW = 19;
               const shoulderY = Math.min(b.botY - 4, b.topY + 12);
               return (
@@ -283,19 +332,36 @@ export function WarehouseArrowBarsChart({ warehouses, sankeyLinks }) {
                   <title>{`${b.warehouse}: ${b.kits} kits (${b.agencySummary})`}</title>
                   <polygon
                     points={`${b.cx - halfW},${b.botY} ${b.cx - halfW},${shoulderY} ${b.cx},${b.topY} ${b.cx + halfW},${shoulderY} ${b.cx + halfW},${b.botY}`}
-                    fill={`url(#arr-grad-${idx})`}
+                    fill="url(#arr-grad-navy)"
                   />
                 </g>
               );
             })}
-            {/* Smooth guide line + dots + total kits */}
-            {linePts.length > 1 && <path d={pathD} fill="none" stroke="#94A3B8" strokeWidth="1.5" strokeDasharray="3 3" />}
+            {/* Smooth guide line + dots + value labels in Flag Gold */}
+            {linePts.length > 1 && <path d={pathD} fill="none" stroke={DASHBOARD_THEME_COLORS.ugGold} strokeWidth="2" />}
             {barCoords.map((b, idx) => {
               const pt = linePts[idx];
               return (
                 <g key={`dot-${b.warehouse}`}>
-                  <circle cx={pt.x} cy={pt.y} r="3.5" fill={b.ramp.bottom} stroke="#ffffff" strokeWidth="1.5" />
-                  <text x={pt.x} y={Math.max(10, pt.y - 6)} textAnchor="middle" fontSize="11" fontWeight="800" fill={b.ramp.bottom}>
+                  <circle
+                    cx={pt.x}
+                    cy={pt.y}
+                    r="4"
+                    fill={DASHBOARD_THEME_COLORS.ugGold}
+                    stroke={DASHBOARD_THEME_COLORS.blue900}
+                    strokeWidth="1.2"
+                  />
+                  <text
+                    x={pt.x}
+                    y={Math.max(11, pt.y - 6)}
+                    textAnchor="middle"
+                    fontSize="11.5"
+                    fontWeight="800"
+                    fill={DASHBOARD_THEME_COLORS.ugGold}
+                    stroke={DASHBOARD_THEME_COLORS.blue900}
+                    strokeWidth="0.7"
+                    paintOrder="stroke"
+                  >
                     {b.kits}
                   </text>
                 </g>
@@ -312,7 +378,7 @@ export function WarehouseArrowBarsChart({ warehouses, sankeyLinks }) {
           >
             {barCoords.map((b) => (
               <div key={`tag-${b.warehouse}`} className="ov-arrow-tag-col">
-                <span className="ov-arrow-pill" style={{ background: b.ramp.pill }} title={b.warehouse}>
+                <span className="ov-arrow-pill" style={{ background: DASHBOARD_THEME_COLORS.blue900 }} title={b.warehouse}>
                   {b.shortWarehouse}
                 </span>
                 <span className="ov-arrow-sub" title={b.agencySummary}>
@@ -333,7 +399,7 @@ export function WarehouseArrowBarsChart({ warehouses, sankeyLinks }) {
             value={sliderPct}
             onChange={handleSlider}
             className="ov-cyl-slider"
-            style={{ accentColor: "#059669" }}
+            style={{ accentColor: DASHBOARD_THEME_COLORS.blue700 }}
             aria-label="Scroll warehouses"
           />
           <span>More</span>
