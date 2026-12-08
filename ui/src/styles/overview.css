@@ -498,12 +498,12 @@
 }
 
 .ov-shell--bridge .ov-pay-grid {
-  grid-template-rows: minmax(250px, auto) minmax(250px, auto) auto !important;
+  grid-template-rows: minmax(252px, auto) minmax(252px, auto) auto !important;
   height: auto !important;
 }
 
 .ov-shell--bridge .ov-pay-grid--inkind {
-  grid-template-rows: auto minmax(260px, auto) minmax(250px, auto) auto !important;
+  grid-template-rows: minmax(252px, auto) minmax(252px, auto) auto !important;
 }
 
 .ov-span-2 {

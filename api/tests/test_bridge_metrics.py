@@ -434,6 +434,154 @@ class TestBridgeMetrics(unittest.TestCase):
         self.assertTrue(any("no warehouse assigned" in t for t in texts))
         self.assertTrue(any("no agency assigned" in t for t in texts))
 
+    def test_stage5_revision_totals_stepdown_and_warehouse_agency_sums(self):
+        import json
+
+        # Cash: 4 cycles x 73 on list (292), 22 entitled/cycle (88), 11 with account/cycle (44), 44 paid (44,000 UGX)
+        cash_rows = []
+        for cyc_idx in range(1, 5):
+            cyc = f"Disbursement Cycle {cyc_idx}"
+            for i in range(11):
+                cash_rows.append(
+                    {
+                        "beneficiary_id": f"c{cyc_idx}-p-{i}",
+                        "cycle_code_mnemonic": cyc,
+                        "disbursement_quantity": 1000.0,
+                        "bank_account_number": f"ACC-{i}",
+                        "sponsor_bank_dispatch_status": "PROCESSED",
+                        "has_recon": True,
+                        "reversal_found": False,
+                        "remittance_amount": 1000.0,
+                    }
+                )
+            for i in range(11):
+                cash_rows.append(
+                    {
+                        "beneficiary_id": f"c{cyc_idx}-na-{i}",
+                        "cycle_code_mnemonic": cyc,
+                        "disbursement_quantity": 1000.0,
+                        "bank_account_number": "",
+                        "sponsor_bank_dispatch_status": "PENDING",
+                        "has_recon": False,
+                        "reversal_found": False,
+                    }
+                )
+            for i in range(51):
+                cash_rows.append(
+                    {
+                        "beneficiary_id": f"c{cyc_idx}-z-{i}",
+                        "cycle_code_mnemonic": cyc,
+                        "disbursement_quantity": 0.0,
+                        "bank_account_number": "",
+                        "sponsor_bank_dispatch_status": "PENDING",
+                        "has_recon": False,
+                        "reversal_found": False,
+                    }
+                )
+        ck = compute_cash_bridge_metrics(cash_rows)
+        self.assertEqual(ck["on_list"]["value"], 292)
+        self.assertEqual(ck["entitled"]["value"], 88)
+        self.assertEqual(ck["with_account"]["value"], 44)
+        self.assertEqual(ck["payments_sent"]["value"], 44)
+        self.assertEqual(ck["paid_confirmed"]["value"], 44)
+        self.assertEqual(ck["total_paid_ugx"]["value"], 44000.0)
+        self.assertEqual(ck["not_paid"]["value"], 44)
+        self.assertEqual(ck["reversal_or_failure_rate"]["value"], 0.0)
+        # Step-down losses
+        self.assertEqual(ck["on_list"]["value"] - ck["entitled"]["value"], 204)
+        self.assertEqual(ck["entitled"]["value"] - ck["with_account"]["value"], 44)
+
+        # In-kind: 6 cycles -> 17, 17, 13, 17, 17, 17 = 98 kits across 6 locations, 3 warehouses, 4 agencies
+        cycle_kits = [17, 17, 13, 17, 17, 17]
+        envs = []
+        disbs = []
+        geos = []
+        whs = ["WH_KAMPALA_001", "WH_BIDIBIDI_001", "WH_NAKIVALE_001"]
+        ags = ["AG_UNHCR_UG_001", "AG_OPM_UG_001", "AG_URCS_UG_001", "AG_WFP_UG_001"]
+        locs = [
+            ("KAMPALA", "KAMPALA"),
+            ("ISINGIRO", "NAKIVALE"),
+            ("YUMBE", "BIDI_BIDI"),
+            ("KIRYANDONGO", "KIRYANDONGO"),
+            ("MADI_OKOLO", "RHINO_CAMP"),
+            ("ADJUMANI", "ADJUMANI"),
+        ]
+        for idx, k_cnt in enumerate(cycle_kits):
+            env_id = f"env-ik-{idx + 2}"
+            envs.append(
+                {
+                    "id": env_id,
+                    "benefit_program_mnemonic": "RWCNSP",
+                    "cycle_code_mnemonic": f"Disbursement Cycle {idx + 2}",
+                    "number_of_disbursements": 20,
+                    "total_disbursement_quantity": k_cnt,
+                    "created_at": "2026-12-07T07:16:00",
+                    "updated_at": "2026-12-07T07:20:00",
+                }
+            )
+            for j in range(k_cnt):
+                disbs.append({"id": f"{env_id}-d-{j}", "disbursement_envelope_id": env_id, "disbursement_quantity": 1.0})
+            # Split cycle kits across 2 geo rows
+            first = k_cnt // 2
+            second = k_cnt - first
+            for g_i, qty in enumerate((first, second)):
+                lg, sm = locs[(idx + g_i) % len(locs)]
+                geos.append(
+                    {
+                        "disbursement_envelope_id": env_id,
+                        "administrative_zone_mnemonic_large": lg,
+                        "administrative_zone_mnemonic_small": sm,
+                        "no_of_beneficiaries": qty + 5,
+                        "total_quantity": float(qty),
+                        "warehouse_mnemonic": whs[(idx + g_i) % len(whs)],
+                        "agency_mnemonic": ags[(idx + g_i) % len(ags)],
+                    }
+                )
+        ik = compute_inkind_bridge_metrics(envs, disbs, geos, notif_count=0)
+        self.assertEqual(ik["kpis"]["kits_declared"]["value"], 98)
+        self.assertEqual(ik["kpis"]["kits_assigned_warehouse"]["value"], 98)
+        self.assertEqual(ik["kpis"]["locations_identified"]["value"], 6)
+        self.assertEqual(ik["kpis"]["warehouses_used"]["value"], 3)
+        self.assertEqual(ik["kpis"]["agencies_used"]["value"], 4)
+        self.assertEqual([c["entitled"]["value"] for c in ik["cycles"]], cycle_kits)
+
+        # Stacked bar (Kits by warehouse and agency) segments add up to 98 and to each warehouse total
+        wh_ag_links = [
+            l for l in ik["sankey_links"]
+            if l["source"].startswith("Warehouse: ") and l["target"].startswith("Agency: ")
+        ]
+        self.assertEqual(sum(l["value"] for l in wh_ag_links), 98)
+        wh_from_links = {}
+        for l in wh_ag_links:
+            wh_name = l["source"].replace("Warehouse: ", "", 1)
+            wh_from_links[wh_name] = wh_from_links.get(wh_name, 0) + l["value"]
+        for wh in ik["by_warehouse"]:
+            self.assertEqual(wh_from_links.get(wh["label"], 0), wh["kits"])
+
+        # Language check & PII guard across both payloads
+        def _iter_strings(obj):
+            if isinstance(obj, str):
+                yield obj
+            elif isinstance(obj, dict):
+                for v in obj.values():
+                    yield from _iter_strings(v)
+            elif isinstance(obj, list):
+                for v in obj:
+                    yield from _iter_strings(v)
+
+        for payload in (ck, ik):
+            serialized = json.dumps(payload)
+            for pii_key in ("beneficiary_name", "beneficiary_phone", "beneficiary_email"):
+                self.assertNotIn(pii_key, serialized)
+            for s in _iter_strings(payload):
+                for forbidden in ("None", "null", "UTC", "placeholder"):
+                    self.assertNotIn(forbidden, s)
+            if payload is ik:
+                for grp in (ik["by_warehouse"], ik["by_agency"], ik["by_location"]):
+                    for item in grp:
+                        self.assertNotIn("_", item["label"])
+                        self.assertNotIn("people", item)
+
 
 if __name__ == "__main__":
     unittest.main()

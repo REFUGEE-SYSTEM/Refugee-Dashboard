@@ -3,7 +3,6 @@ import { DASHBOARD_CONFIGS } from "../config/dashboards.js";
 import { formatCodeLabel } from "../config/labels.js";
 import { AXIS_TEXT, GRID_LINE, PANEL_HUES, PRIMARY_INK, SEMANTIC_COLORS } from "../config/paletteTokens.js";
 import { buildQuery, fetchJson, fmtCell, formatDateIST, formatTimeIST, isSmallGroup } from "../utils/formatters.js";
-import ChartPanel from "./shared/ChartPanel.jsx";
 import DashboardShell from "./shared/DashboardShell.jsx";
 import EChartCard from "./EChartCard.jsx";
 import ExpandBtn from "./shared/ExpandBtn.jsx";
@@ -52,14 +51,12 @@ export default function BridgeDashboard() {
   const [inkindData, setInkindData] = useState(null);
   const [asOf, setAsOf] = useState(() => formatTimeIST(new Date()));
   const [expandedPanel, setExpandedPanel] = useState(null);
-  const [attentionOpen, setAttentionOpen] = useState(false);
   const lastExpandBtnRef = useRef(null);
 
   const switchMode = useCallback((nextMode) => {
     setMode(nextMode);
     saveMode(nextMode);
     setFilters(INITIAL_FILTERS);
-    setAttentionOpen(false);
     setExpandedPanel(null);
   }, []);
 
@@ -155,7 +152,6 @@ export default function BridgeDashboard() {
   const spar = data.spar || {};
   const cyclesSummary = data.cyclesSummary || {};
   const cycleRows = cyclesSummary.cycles || [];
-  const cashAttention = cyclesSummary.attention_items || [];
 
   const revRate = Number(k.reversal_or_failure_rate?.value ?? 0);
   const onListTot = Number(k.on_list?.value ?? 0);
@@ -231,63 +227,100 @@ export default function BridgeDashboard() {
     [k, paidSharePct, paidConfirmedTot, withAcctTot, entitledTot, totalPaidUgx, revRate]
   );
 
-  // 1a. Real ECharts Funnel
-  const funnelSteps = useMemo(() => {
-    const raw = [
-      { name: "On the list", value: onListTot, prev: onListTot, color: "#94A3B8" },
-      { name: "Entitled", value: entitledTot, prev: onListTot, color: "#6366F1" },
-      { name: "With a bank account", value: withAcctTot, prev: entitledTot, color: "#0284C7" },
-      { name: "Payment sent", value: sentTot, prev: withAcctTot, color: "#0EA5E9" },
-      { name: "Paid and confirmed", value: paidConfirmedTot, prev: sentTot, color: payHues.paymentStatus.reconciled },
-    ];
-    return raw.map((s, idx) => ({
-      ...s,
-      stepPct: idx === 0 ? 100 : s.prev > 0 ? Math.round((1000 * s.value) / s.prev) / 10 : 0,
-    }));
-  }, [onListTot, entitledTot, withAcctTot, sentTot, paidConfirmedTot, payHues]);
+  // 1a. Where people drop out (step-down waterfall columns + floating loss segments)
+  const cashDropoutSteps = useMemo(() => {
+    const items = [];
+    const pushStage = (label, axisLabel, value, color) => {
+      items.push({ kind: "stage", label, axisLabel, base: 0, value, color });
+    };
+    const pushDrop = (dropVal, dropLabel) => {
+      if (dropVal > 0) {
+        items.push({ kind: "drop", label: dropLabel, axisLabel: "", base: Math.max(0, items[items.length - 1].value - dropVal), value: dropVal, color: "#6366F1" });
+      }
+    };
+    pushStage("On the list", "On the\nlist", onListTot, "#64748B");
+    const notEntitled = Math.max(0, onListTot - entitledTot);
+    pushDrop(notEntitled, `${fmtUgx(notEntitled)} not entitled`);
+    pushStage("Entitled", "Entitled", entitledTot, "#4F46E5");
+    const noAcct = Math.max(0, entitledTot - withAcctTot);
+    pushDrop(noAcct, `${fmtUgx(noAcct)} no registered\nbank account`);
+    pushStage("With a bank account", "With bank\naccount", withAcctTot, "#0284C7");
+    const notSent = Math.max(0, withAcctTot - sentTot);
+    pushDrop(notSent, `${fmtUgx(notSent)} not sent`);
+    pushStage("Payment sent", "Payment\nsent", sentTot, "#0D9488");
+    const notConf = Math.max(0, sentTot - paidConfirmedTot);
+    pushDrop(notConf, `${fmtUgx(notConf)} not confirmed`);
+    pushStage("Paid and confirmed", "Paid &\nconfirmed", paidConfirmedTot, "#059669");
+    return items;
+  }, [onListTot, entitledTot, withAcctTot, sentTot, paidConfirmedTot]);
 
-  const cashFunnelOption = useMemo(
+  const cashDropoutOption = useMemo(
     () => ({
       tooltip: {
         trigger: "item",
         formatter: (p) => {
-          const d = p.data || {};
-          return `<b>${d.name}</b><br/>Count: <b>${fmtUgx(d.value)}</b><br/>Of previous step: <b>${d.stepPct}%</b>`;
+          const it = cashDropoutSteps[p.dataIndex];
+          if (!it) return "";
+          return it.kind === "drop"
+            ? `<b>Drop-off</b><br/>${it.label.replace("\n", " ")}`
+            : `<b>${it.label}</b><br/>Count: <b>${fmtUgx(it.value)}</b>`;
         },
+      },
+      grid: { left: 40, right: 14, top: 34, bottom: 34 },
+      xAxis: {
+        type: "category",
+        data: cashDropoutSteps.map((s) => s.axisLabel),
+        axisLine: { lineStyle: { color: GRID_LINE } },
+        axisTick: { show: false },
+        axisLabel: { interval: 0, fontSize: 10, lineHeight: 12, color: PRIMARY_INK },
+      },
+      yAxis: {
+        type: "value",
+        splitNumber: 3,
+        max: (v) => Math.ceil((v.max || 100) * 1.18),
+        splitLine: { lineStyle: { color: GRID_LINE } },
+        axisLabel: { fontSize: 10, color: AXIS_TEXT },
       },
       series: [
         {
-          type: "funnel",
-          left: "6%",
-          right: "8%",
-          top: 10,
-          bottom: 10,
-          minSize: "24%",
-          maxSize: "96%",
-          sort: "none",
-          gap: 3,
+          type: "bar",
+          stack: "drop",
+          barWidth: 26,
+          silent: true,
+          itemStyle: { borderColor: "transparent", color: "transparent" },
+          emphasis: { itemStyle: { borderColor: "transparent", color: "transparent" } },
+          data: cashDropoutSteps.map((s) => s.base),
+        },
+        {
+          type: "bar",
+          stack: "drop",
+          barWidth: 26,
           label: {
             show: true,
-            position: "inside",
-            color: "#ffffff",
-            fontSize: 10.5,
+            position: "top",
+            distance: 4,
+            fontSize: 9.5,
             fontWeight: 700,
+            lineHeight: 11,
+            color: PRIMARY_INK,
             formatter: (p) => {
-              const d = p.data || {};
-              return p.dataIndex === 0 ? `${d.name}: ${d.value}` : `${d.name}: ${d.value} (${d.stepPct}%)`;
+              const it = cashDropoutSteps[p.dataIndex];
+              if (!it) return "";
+              return it.kind === "drop" ? it.label : fmtUgx(it.value);
             },
           },
-          itemStyle: { borderColor: "#ffffff", borderWidth: 1.5 },
-          data: funnelSteps.map((s) => ({
-            name: s.name,
+          data: cashDropoutSteps.map((s) => ({
             value: s.value,
-            stepPct: s.stepPct,
-            itemStyle: { color: s.color },
+            itemStyle: {
+              color: s.color,
+              borderRadius: s.kind === "drop" ? [4, 4, 4, 4] : [5, 5, 0, 0],
+              opacity: s.kind === "drop" ? 0.85 : 1,
+            },
           })),
         },
       ],
     }),
-    [funnelSteps]
+    [cashDropoutSteps]
   );
 
   // 1b. Paid per day (columns + running-total line)
@@ -332,7 +365,7 @@ export default function BridgeDashboard() {
           type: "bar",
           barWidth: 28,
           itemStyle: { color: payHues.dailyDisbursed.primary, borderRadius: [6, 6, 0, 0] },
-          label: { show: true, position: "top", fontSize: 10, fontWeight: 700, color: PRIMARY_INK, formatter: (p) => fmtUgx(p.value) },
+          label: { show: true, position: "inside", fontSize: 10, fontWeight: 700, color: "#ffffff", formatter: (p) => fmtUgx(p.value) },
           data: dailyWithRunning.map((d) => d.amt),
         },
         {
@@ -343,7 +376,7 @@ export default function BridgeDashboard() {
           symbolSize: 7,
           lineStyle: { width: 2.5, color: "#0D9488" },
           itemStyle: { color: "#0D9488" },
-          label: { show: true, position: "top", fontSize: 9.5, fontWeight: 700, color: "#0F766E", formatter: (p) => fmtUgx(p.value) },
+          label: { show: true, position: "top", distance: 8, fontSize: 9.5, fontWeight: 700, color: "#0F766E", formatter: (p) => fmtUgx(p.value) },
           data: dailyWithRunning.map((d) => d.running),
         },
       ],
@@ -387,7 +420,7 @@ export default function BridgeDashboard() {
           type: "bar",
           stack: "ugx",
           barWidth: 26,
-          itemStyle: { color: payHues.paymentStatus.reconciled },
+          itemStyle: { color: "#059669" },
           label: { show: true, position: "inside", fontSize: 9.5, color: "#ffffff", fontWeight: 700, formatter: (p) => (p.value > 0 ? `${Math.round(p.value / 1000)}k` : "") },
           data: cycleRows.map((c) => Number(c.paid_ugx || 0)),
         },
@@ -396,7 +429,7 @@ export default function BridgeDashboard() {
           type: "bar",
           stack: "ugx",
           barWidth: 26,
-          itemStyle: { color: "#D97706", borderRadius: [5, 5, 0, 0] },
+          itemStyle: { color: "#6366F1", borderRadius: [5, 5, 0, 0] },
           label: { show: true, position: "inside", fontSize: 9.5, color: "#ffffff", fontWeight: 700, formatter: (p) => (p.value > 0 ? `${Math.round(p.value / 1000)}k` : "") },
           data: cycleRows.map((c) => Number(c.unpaid_ugx || 0)),
         },
@@ -446,8 +479,8 @@ export default function BridgeDashboard() {
           barWidth: 44,
           label: { show: true, position: "top", fontSize: 10.5, fontWeight: 700, color: PRIMARY_INK, formatter: (p) => `${fmtUgx(p.value)} UGX` },
           data: [
-            { value: ledgerDebTot, itemStyle: { color: "#B45309", borderRadius: [6, 6, 0, 0] } },
-            { value: ledgerCredTot, itemStyle: { color: "#0F2F63", borderRadius: [6, 6, 0, 0] } },
+            { value: ledgerDebTot, itemStyle: { color: "#2563EB", borderRadius: [6, 6, 0, 0] } },
+            { value: ledgerCredTot, itemStyle: { color: "#059669", borderRadius: [6, 6, 0, 0] } },
           ],
         },
       ],
@@ -492,7 +525,7 @@ export default function BridgeDashboard() {
           type: "bar",
           stack: "people",
           barWidth: 12,
-          itemStyle: { color: payHues.paymentStatus.reconciled },
+          itemStyle: { color: "#059669" },
           label: { show: true, position: "inside", fontSize: 9.5, color: "#ffffff", fontWeight: 700, formatter: (p) => (p.value > 0 ? `${p.value}` : "") },
           data: topSettlements.map((r) => Number(r.value ?? 0)),
         },
@@ -501,7 +534,7 @@ export default function BridgeDashboard() {
           type: "bar",
           stack: "people",
           barWidth: 12,
-          itemStyle: { color: "#D97706", borderRadius: [0, 5, 5, 0] },
+          itemStyle: { color: "#6366F1", borderRadius: [0, 5, 5, 0] },
           label: { show: true, position: "inside", fontSize: 9.5, color: "#ffffff", fontWeight: 700, formatter: (p) => (p.value > 0 ? `${p.value}` : "") },
           data: topSettlements.map((r) => Number(r.unpaid?.value ?? 0)),
         },
@@ -510,43 +543,92 @@ export default function BridgeDashboard() {
     [topSettlements, payHues]
   );
 
-  // 1f. SPAR mapped details (two clean rings, definitions in header "i" tooltip)
+  // 1f. Bank accounts found (one speedometer gauge, definitions in header "i" tooltip)
   const mapCovPct = Number(spar.mapping_coverage_pct?.value ?? 0);
   const resSucPct = Number(spar.resolution_success_pct?.value ?? 0);
-  const makeRingGauge = (title, pct, color) => ({
-    tooltip: { trigger: "item", formatter: `${title}: <b>${pct}%</b>` },
-    series: [
-      {
-        type: "gauge",
-        startAngle: 90,
-        endAngle: -270,
-        center: ["50%", "46%"],
-        radius: "76%",
-        pointer: { show: false },
-        progress: { show: true, overlap: false, roundCap: true, clip: false, itemStyle: { color } },
-        axisLine: { lineStyle: { width: 10, color: [[1, GRID_LINE]] } },
-        splitLine: { show: false },
-        axisTick: { show: false },
-        axisLabel: { show: false },
-        title: { fontSize: 10.5, color: PRIMARY_INK, fontWeight: 700, offsetCenter: [0, "128%"] },
-        detail: { valueAnimation: false, offsetCenter: [0, "4%"], fontSize: 16, fontWeight: 800, color: PRIMARY_INK, formatter: "{value}%" },
-        data: [{ value: pct, name: title }],
+  const resolvedCount = fmtCell(spar.resolved_disbursements);
+  const entitledDisbCount = fmtCell(spar.total_disbursements);
+  const activeSparCount = fmtCell(spar.active_mappings);
+  const bankGaugeOption = useMemo(
+    () => ({
+      tooltip: {
+        trigger: "item",
+        formatter: `Bank accounts found: <b>${resSucPct}%</b><br/>${resolvedCount} of ${entitledDisbCount} entitled people`,
       },
-    ],
-  });
-  const sparCovOption = useMemo(() => makeRingGauge("With SPAR link", mapCovPct, payHues.sparDetails.coverage), [mapCovPct, payHues]);
-  const sparResOption = useMemo(() => makeRingGauge("Accounts found", resSucPct, payHues.sparDetails.resolution), [resSucPct, payHues]);
+      series: [
+        {
+          type: "gauge",
+          startAngle: 200,
+          endAngle: -20,
+          min: 0,
+          max: 100,
+          center: ["50%", "58%"],
+          radius: "88%",
+          axisLine: {
+            lineStyle: {
+              width: 14,
+              color: [
+                [0.6, "#D97706"],
+                [1, "#059669"],
+              ],
+            },
+          },
+          pointer: {
+            show: true,
+            length: "54%",
+            width: 5,
+            itemStyle: { color: PRIMARY_INK },
+          },
+          anchor: {
+            show: true,
+            showAbove: true,
+            size: 8,
+            itemStyle: { borderWidth: 2, borderColor: PRIMARY_INK, color: "#ffffff" },
+          },
+          axisTick: { show: false },
+          splitLine: { length: 8, distance: -14, lineStyle: { color: "#ffffff", width: 2 } },
+          axisLabel: { show: false },
+          title: {
+            offsetCenter: [0, "34%"],
+            fontSize: 10.5,
+            fontWeight: 700,
+            color: AXIS_TEXT,
+          },
+          detail: {
+            valueAnimation: false,
+            offsetCenter: [0, "14%"],
+            fontSize: 22,
+            fontWeight: 800,
+            color: PRIMARY_INK,
+            formatter: "{value}%",
+          },
+          data: [{ value: resSucPct, name: `${resolvedCount} of ${entitledDisbCount} entitled people` }],
+        },
+      ],
+      graphic: [
+        {
+          type: "text",
+          left: "center",
+          bottom: 4,
+          style: {
+            text: `Active SPAR links: ${activeSparCount}`,
+            fontSize: 10.5,
+            fontWeight: 700,
+            fill: AXIS_TEXT,
+          },
+        },
+      ],
+    }),
+    [resSucPct, resolvedCount, entitledDisbCount, activeSparCount]
+  );
 
   // ---------------- IN-KIND DATA & CHARTS ----------------
   const ik = inkindData?.kpis || {};
-  const ikFunnel = inkindData?.funnel || [];
   const ikWarehouses = inkindData?.by_warehouse || [];
   const ikAgencies = inkindData?.by_agency || [];
   const ikLocations = inkindData?.by_location || [];
   const ikCycles = inkindData?.cycles || [];
-  const ikSankeyNodes = inkindData?.sankey_nodes || [];
   const ikSankeyLinks = inkindData?.sankey_links || [];
-  const ikAttention = inkindData?.attention_items || [];
 
   const inkindKpiCards = useMemo(
     () => [
@@ -603,46 +685,101 @@ export default function BridgeDashboard() {
     [ik]
   );
 
-  // 2a. Sankey: Location -> Warehouse -> Agency (width = kits)
-  const ikSankeyOption = useMemo(
-    () => ({
+  // Shared agency colour family (purple / indigo / blue / plum — distinct from camp/settlement emerald)
+  const AGENCY_COLORS = ["#6D28D9", "#0284C7", "#9333EA", "#4338CA", "#7E22CE", "#2563EB"];
+
+  // 2a. Kits by warehouse and agency (wide horizontal stacked bar)
+  const whAgencyMatrix = useMemo(() => {
+    const whNames = ikWarehouses.map((w) => w.label);
+    const agNames = ikAgencies.map((a) => a.label);
+    const matrix = {};
+    ikSankeyLinks.forEach((l) => {
+      if (String(l.source || "").startsWith("Warehouse: ") && String(l.target || "").startsWith("Agency: ")) {
+        const wh = l.source.slice("Warehouse: ".length);
+        const ag = l.target.slice("Agency: ".length);
+        matrix[`${wh}|||${ag}`] = (matrix[`${wh}|||${ag}`] || 0) + Number(l.value || 0);
+      }
+    });
+    const whTotals = whNames.map((wh) => agNames.reduce((s, ag) => s + (matrix[`${wh}|||${ag}`] || 0), 0));
+    return { whNames, agNames, matrix, whTotals };
+  }, [ikWarehouses, ikAgencies, ikSankeyLinks]);
+
+  const ikWhAgencyOption = useMemo(() => {
+    const { whNames, agNames, matrix, whTotals } = whAgencyMatrix;
+    return {
       tooltip: {
-        trigger: "item",
-        formatter: (p) => {
-          if (p.dataType === "edge") {
-            return `<b>${p.data.source.replace(/^[^:]+:\s*/, "")}</b> → <b>${p.data.target.replace(/^[^:]+:\s*/, "")}</b><br/>Kits: <b>${p.data.value}</b>`;
-          }
-          return `<b>${String(p.name || "").replace(/^[^:]+:\s*/, "")}</b>: <b>${p.value} kits</b>`;
+        trigger: "axis",
+        axisPointer: { type: "shadow" },
+        formatter: (params) => {
+          const wh = params?.[0]?.name || "";
+          const idx = params?.[0]?.dataIndex ?? 0;
+          const lines = (params || [])
+            .filter((p) => p.seriesName !== "Total" && Number(p.value || 0) > 0)
+            .map((p) => `${p.marker}${p.seriesName}: <b>${p.value} kits</b>`);
+          return `<b>${wh}</b> (Total: <b>${whTotals[idx] || 0} kits</b>)<br/>${lines.join("<br/>")}`;
         },
       },
+      legend: {
+        top: 0,
+        right: 8,
+        data: agNames,
+        itemWidth: 10,
+        itemHeight: 8,
+        textStyle: { fontSize: 10, color: AXIS_TEXT },
+      },
+      grid: { left: 124, right: 64, top: 30, bottom: 14 },
+      xAxis: {
+        type: "value",
+        show: false,
+        max: (v) => Math.ceil((v.max || 10) * 1.15),
+      },
+      yAxis: {
+        type: "category",
+        inverse: true,
+        data: whNames,
+        axisLine: { show: false },
+        axisTick: { show: false },
+        axisLabel: { fontSize: 10.5, fontWeight: 700, color: PRIMARY_INK },
+      },
       series: [
-        {
-          type: "sankey",
-          left: 16,
-          right: 120,
-          top: 12,
-          bottom: 12,
-          nodeWidth: 14,
-          nodeGap: 10,
-          emphasis: { focus: "adjacency" },
+        ...agNames.map((ag, idx) => ({
+          name: ag,
+          type: "bar",
+          stack: "kits",
+          barWidth: 24,
+          itemStyle: { color: AGENCY_COLORS[idx % AGENCY_COLORS.length] },
           label: {
-            fontSize: 10.5,
-            color: PRIMARY_INK,
-            formatter: (p) => String(p.name || "").replace(/^[^:]+:\s*/, ""),
+            show: true,
+            position: "inside",
+            color: "#ffffff",
+            fontSize: 10,
+            fontWeight: 700,
+            formatter: (p) => (p.value > 0 ? `${p.value}` : ""),
           },
-          lineStyle: { color: "gradient", curveness: 0.45, opacity: 0.45 },
-          data: ikSankeyNodes.map((n) => ({
-            name: n.name,
-            itemStyle: {
-              color: n.tier === "location" ? "#059669" : n.tier === "warehouse" ? "#0284C7" : "#7C3AED",
-            },
-          })),
-          links: ikSankeyLinks,
+          data: whNames.map((wh) => matrix[`${wh}|||${ag}`] || 0),
+        })),
+        {
+          name: "Total",
+          type: "bar",
+          stack: "kits",
+          barWidth: 24,
+          silent: true,
+          tooltip: { show: false },
+          itemStyle: { color: "transparent" },
+          label: {
+            show: true,
+            position: "right",
+            distance: 6,
+            color: PRIMARY_INK,
+            fontSize: 10.5,
+            fontWeight: 800,
+            formatter: (p) => `${whTotals[p.dataIndex] || 0} kits`,
+          },
+          data: whNames.map(() => 0),
         },
       ],
-    }),
-    [ikSankeyNodes, ikSankeyLinks]
-  );
+    };
+  }, [whAgencyMatrix]);
 
   // 2c. Kits by warehouse (donut with total in centre & % share)
   const whTotalKits = useMemo(() => ikWarehouses.reduce((s, r) => s + Number(r.kits || 0), 0), [ikWarehouses]);
@@ -675,17 +812,81 @@ export default function BridgeDashboard() {
     [ikWarehouses, whTotalKits]
   );
 
-  // 2d. Kits by agency (rounded horizontal bars with kits and %)
+  // 2d. Kits by agency (bubble chart: circle area = kits, same colour family as chart 1)
   const agTotalKits = useMemo(() => Math.max(1, ikAgencies.reduce((s, r) => s + Number(r.kits || 0), 0)), [ikAgencies]);
-  const ikAgBarOption = useMemo(
+  const maxAgKits = useMemo(() => Math.max(1, ...ikAgencies.map((a) => Number(a.kits || 0))), [ikAgencies]);
+  const ikAgBubbleOption = useMemo(() => {
+    const n = ikAgencies.length;
+    const coords =
+      n === 1
+        ? [[50, 50]]
+        : n === 2
+        ? [[32, 50], [68, 50]]
+        : n === 3
+        ? [[22, 54], [52, 46], [80, 54]]
+        : n === 4
+        ? [[28, 70], [72, 70], [28, 28], [72, 28]]
+        : ikAgencies.map((_, idx) => [22 + (idx % 3) * 28, idx < 3 ? 68 : 28]);
+    const wrapAgency = (name) => {
+      const parts = String(name || "").split(" ");
+      if (parts.length >= 3) return `${parts.slice(0, 2).join(" ")}\n${parts.slice(2).join(" ")}`;
+      return name;
+    };
+    return {
+      tooltip: {
+        trigger: "item",
+        formatter: (p) => `<b>${p.data.agencyName}</b><br/><b>${p.data.kits} kits</b> (${Math.round((100 * p.data.kits) / agTotalKits)}%)`,
+      },
+      grid: { left: 8, right: 8, top: 8, bottom: 8 },
+      xAxis: { type: "value", min: 0, max: 100, show: false },
+      yAxis: { type: "value", min: 0, max: 100, show: false },
+      series: [
+        {
+          type: "scatter",
+          symbolSize: (val) => val[2],
+          label: {
+            show: true,
+            position: "inside",
+            color: "#ffffff",
+            fontSize: 9.5,
+            fontWeight: 700,
+            lineHeight: 11.5,
+            formatter: (p) => `${wrapAgency(p.data.agencyName)}\n${p.data.kits} kits`,
+          },
+          data: ikAgencies.map((a, idx) => {
+            const kits = Number(a.kits || 0);
+            const diameter = Math.round(78 * Math.sqrt(kits / maxAgKits));
+            return {
+              value: [...coords[idx % coords.length], diameter],
+              agencyName: a.label,
+              kits,
+              itemStyle: {
+                color: AGENCY_COLORS[idx % AGENCY_COLORS.length],
+                shadowBlur: 6,
+                shadowColor: "rgba(15, 23, 42, 0.12)",
+              },
+            };
+          }),
+        },
+      ],
+    };
+  }, [ikAgencies, agTotalKits, maxAgKits]);
+
+  // 2e. Kits by camp or settlement (sorted horizontal gradient bars, emerald family)
+  const sortedLocations = useMemo(() => [...ikLocations].sort((a, b) => Number(b.kits || 0) - Number(a.kits || 0)), [ikLocations]);
+  const locTotalKits = useMemo(() => Math.max(1, sortedLocations.reduce((s, r) => s + Number(r.kits || 0), 0)), [sortedLocations]);
+  const ikLocBarOption = useMemo(
     () => ({
-      tooltip: { trigger: "item", formatter: (p) => `<b>${p.name}</b>: <b>${p.value} kits</b> (${Math.round((100 * p.value) / agTotalKits)}%)` },
-      grid: { left: 118, right: 76, top: 8, bottom: 10 },
+      tooltip: {
+        trigger: "item",
+        formatter: (p) => `<b>${p.name}</b>: <b>${p.value} kits</b> (${Math.round((100 * p.value) / locTotalKits)}%)`,
+      },
+      grid: { left: 96, right: 82, top: 8, bottom: 8 },
       xAxis: { type: "value", show: false },
       yAxis: {
         type: "category",
         inverse: true,
-        data: ikAgencies.map((a) => a.label),
+        data: sortedLocations.map((l) => l.label),
         axisLine: { show: false },
         axisTick: { show: false },
         axisLabel: { fontSize: 10.5, color: PRIMARY_INK },
@@ -694,66 +895,76 @@ export default function BridgeDashboard() {
         {
           type: "bar",
           barWidth: 14,
-          itemStyle: { color: "#7C3AED", borderRadius: [0, 6, 6, 0] },
+          itemStyle: {
+            borderRadius: [0, 6, 6, 0],
+            color: {
+              type: "linear",
+              x: 0,
+              y: 0,
+              x2: 1,
+              y2: 0,
+              colorStops: [
+                { offset: 0, color: "#047857" },
+                { offset: 1, color: "#10B981" },
+              ],
+            },
+          },
           label: {
             show: true,
             position: "right",
             fontSize: 10,
             fontWeight: 700,
             color: PRIMARY_INK,
-            formatter: (p) => `${p.value} kits (${Math.round((100 * p.value) / agTotalKits)}%)`,
+            formatter: (p) => `${p.value} kits (${Math.round((100 * p.value) / locTotalKits)}%)`,
           },
-          data: ikAgencies.map((a) => Number(a.kits || 0)),
+          data: sortedLocations.map((l) => Number(l.kits || 0)),
         },
       ],
     }),
-    [ikAgencies, agTotalKits]
+    [sortedLocations, locTotalKits]
   );
 
-  // 2e. Kits by location (Treemap)
-  const ikLocTreemapOption = useMemo(
+  // 2f. Kits per cycle (smooth line with area fill and labelled markers, y axis starts at 0)
+  const ikCycleLineOption = useMemo(
     () => ({
-      tooltip: { trigger: "item", formatter: (p) => `<b>${p.name}</b>: <b>${p.value} kits</b>` },
-      series: [
-        {
-          type: "treemap",
-          left: 4,
-          right: 4,
-          top: 4,
-          bottom: 4,
-          roam: false,
-          breadcrumb: { show: false },
-          label: { show: true, formatter: "{b}\n{c} kits", fontSize: 11, fontWeight: 700, color: "#ffffff" },
-          itemStyle: { borderColor: "#ffffff", borderWidth: 2, borderRadius: 4 },
-          data: ikLocations.map((l, i) => ({
-            name: l.label,
-            value: Number(l.kits || 0),
-            itemStyle: { color: ["#059669", "#0D9488", "#10B981", "#047857", "#14B8A6", "#0F766E"][i % 6] },
-          })),
-        },
-      ],
-    }),
-    [ikLocations]
-  );
-
-  // 2f. Kits per cycle (column chart with data labels)
-  const ikCycleColOption = useMemo(
-    () => ({
-      tooltip: { trigger: "item", formatter: (p) => `<b>${p.name}</b>: <b>${p.value} kits</b>` },
-      grid: { left: 36, right: 12, top: 26, bottom: 26 },
+      tooltip: { trigger: "axis", formatter: (params) => `<b>${params?.[0]?.name || ""}</b>: <b>${params?.[0]?.value ?? 0} kits</b>` },
+      grid: { left: 36, right: 18, top: 26, bottom: 26 },
       xAxis: {
         type: "category",
+        boundaryGap: true,
         data: ikCycles.map((c) => c.cycle_name.replace("Disbursement ", "")),
         axisLine: { lineStyle: { color: GRID_LINE } },
         axisLabel: { fontSize: 10.5, color: PRIMARY_INK },
       },
-      yAxis: { type: "value", max: (v) => Math.ceil((v.max || 10) * 1.25), splitLine: { lineStyle: { color: GRID_LINE } }, axisLabel: { fontSize: 10, color: AXIS_TEXT } },
+      yAxis: {
+        type: "value",
+        min: 0,
+        max: (v) => Math.ceil((v.max || 10) * 1.25),
+        splitLine: { lineStyle: { color: GRID_LINE } },
+        axisLabel: { fontSize: 10, color: AXIS_TEXT },
+      },
       series: [
         {
-          type: "bar",
-          barWidth: 24,
-          itemStyle: { color: "#D97706", borderRadius: [6, 6, 0, 0] },
-          label: { show: true, position: "top", fontSize: 10.5, fontWeight: 700, color: PRIMARY_INK, formatter: "{c}" },
+          type: "line",
+          smooth: true,
+          symbol: "circle",
+          symbolSize: 8,
+          lineStyle: { width: 2.5, color: "#D97706" },
+          itemStyle: { color: "#D97706", borderColor: "#ffffff", borderWidth: 1.5 },
+          areaStyle: {
+            color: {
+              type: "linear",
+              x: 0,
+              y: 0,
+              x2: 0,
+              y2: 1,
+              colorStops: [
+                { offset: 0, color: "rgba(217, 119, 6, 0.25)" },
+                { offset: 1, color: "rgba(217, 119, 6, 0.02)" },
+              ],
+            },
+          },
+          label: { show: true, position: "top", distance: 6, fontSize: 10.5, fontWeight: 700, color: PRIMARY_INK, formatter: "{c}" },
           data: ikCycles.map((c) => Number(c.entitled?.value ?? 0)),
         },
       ],
@@ -766,10 +977,10 @@ export default function BridgeDashboard() {
     if (!expandedPanel || mode === "inkind") return null;
     const map = {
       stage: {
-        title: "Cash payment funnel",
-        option: cashFunnelOption,
-        columns: ["Stage", "People", "Of previous step"],
-        rows: funnelSteps.map((s) => [s.name, s.value, `${s.stepPct}%`]),
+        title: "Where people drop out",
+        option: cashDropoutOption,
+        columns: ["Stage", "People", "Notes"],
+        rows: cashDropoutSteps.map((s) => [s.label.replace("\n", " "), s.value, s.kind === "drop" ? "Drop-off" : "Reached"]),
       },
       daily: {
         title: "Paid per day (UGX)",
@@ -800,8 +1011,8 @@ export default function BridgeDashboard() {
         rows: regionItems.map((r) => [formatCodeLabel(r.region), formatCodeLabel(r.settlement), fmtCell(r), fmtCell(r.unpaid), fmtUgx(r.amount_ugx)]),
       },
       spar: {
-        title: "SPAR mapped details",
-        option: sparResOption,
+        title: "Bank accounts found",
+        option: bankGaugeOption,
         columns: ["Metric", "Value"],
         rows: [
           ["Active SPAR links", fmtCell(spar.active_mappings)],
@@ -811,11 +1022,10 @@ export default function BridgeDashboard() {
       },
     };
     return map[expandedPanel] || null;
-  }, [expandedPanel, mode, cashFunnelOption, funnelSteps, dailyComboOption, dailyWithRunning, stackedCycleOption, cycleRows, bankCheckOption, ledgerDebTot, ledgerCredTot, ledgerDebTx, ledgerCredTx, ledgerBalanced, regionStackedOption, regionItems, sparResOption, spar, mapCovPct, resSucPct]);
+  }, [expandedPanel, mode, cashDropoutOption, cashDropoutSteps, dailyComboOption, dailyWithRunning, stackedCycleOption, cycleRows, bankCheckOption, ledgerDebTot, ledgerCredTot, ledgerDebTx, ledgerCredTx, ledgerBalanced, regionStackedOption, regionItems, bankGaugeOption, spar, mapCovPct, resSucPct]);
 
   const config = DASHBOARD_CONFIGS.bridge;
   const activeMeta = mode === "inkind" ? (inkindFiltersMeta || {}) : (filtersMeta || {});
-  const activeAttention = mode === "inkind" ? ikAttention : cashAttention;
 
   const sidebarTopSlot = (
     <div className="ov-side-mode-switch" role="tablist" aria-label="Bridge view mode">
@@ -865,36 +1075,6 @@ export default function BridgeDashboard() {
     </div>
   );
 
-  const attentionBanner = (
-    <div
-      className={`ov-attention-banner ${activeAttention.length ? "ov-attention-banner--warn" : "ov-attention-banner--ok"}`}
-      role="status"
-    >
-      <div style={{ display: "flex", alignItems: "center", gap: "10px", flexWrap: "wrap" }}>
-        <strong>{activeAttention.length ? `${activeAttention.length} need action` : "All clear"}</strong>
-        {activeAttention.length > 0 && (
-          <span>
-            {attentionOpen ? activeAttention.map((a) => a.text).join(" · ") : activeAttention[0].text}
-          </span>
-        )}
-        {activeAttention.length > 1 && (
-          <button
-            type="button"
-            onClick={() => setAttentionOpen((v) => !v)}
-            style={{ border: "none", background: "transparent", color: "inherit", textDecoration: "underline", cursor: "pointer", fontSize: "12px", fontWeight: 700 }}
-          >
-            {attentionOpen ? "Hide details" : "Show details"}
-          </button>
-        )}
-      </div>
-      {mode === "inkind" && (
-        <span style={{ background: "#e2e8f0", color: "#334155", padding: "3px 10px", borderRadius: "999px", fontSize: "11.5px", fontWeight: 700 }}>
-          Partner messages: {ik.partner_messages_note || "Switched off in this demo"}
-        </span>
-      )}
-    </div>
-  );
-
   return (
     <DashboardShell
       config={config}
@@ -907,7 +1087,7 @@ export default function BridgeDashboard() {
       sidebarTopSlot={sidebarTopSlot}
       railTopSlot={railTopSlot}
       kpiCards={mode === "inkind" ? inkindKpiCards : cashKpiCards}
-      kpiNote={attentionBanner}
+      kpiNote={null}
       expandedPanel={expandedModalConfig}
       onCloseExpanded={() => setExpandedPanel(null)}
       returnFocusRef={lastExpandBtnRef}
@@ -933,27 +1113,11 @@ export default function BridgeDashboard() {
       panelsContent={
         mode === "inkind" ? (
           <>
-            <div style={{ gridColumn: "1 / -1" }}>
-              <div className="ov-ik-strip" aria-label="In-kind progress">
-                {ikFunnel.map((st) => {
-                  const isMissing = st.value === null;
-                  return (
-                    <div key={st.key} className={`ov-ik-stage ${isMissing ? "is-muted" : "is-done"}`}>
-                      <div style={{ fontWeight: 700 }}>{isMissing ? st.label : `✓ ${st.label}`}</div>
-                      <div style={{ fontSize: "12px", marginTop: "2px", fontWeight: 700 }}>
-                        {isMissing ? "Not available" : `${st.value} kits`}
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-
-            <EChartCard className="ov-span-2" title="In-kind distribution flow" loading={loading} isEmpty={!ikSankeyLinks.length} option={ikSankeyOption} />
-            <EChartCard title="Kits by warehouse" loading={loading} isEmpty={!ikWarehouses.length} option={ikWhDonutOption} />
-            <EChartCard title="Kits by agency" loading={loading} isEmpty={!ikAgencies.length} option={ikAgBarOption} />
-            <EChartCard title="Kits by location" loading={loading} isEmpty={!ikLocations.length} option={ikLocTreemapOption} />
-            <EChartCard title="Kits per cycle" loading={loading} isEmpty={!ikCycles.length} option={ikCycleColOption} />
+            <EChartCard className="ov-span-2" title="Kits by warehouse and agency" loading={loading} isEmpty={!whAgencyMatrix.whNames.length} emptyText="No data" option={ikWhAgencyOption} />
+            <EChartCard title="Kits by warehouse" loading={loading} isEmpty={!ikWarehouses.length} emptyText="No data" option={ikWhDonutOption} />
+            <EChartCard title="Kits by agency" loading={loading} isEmpty={!ikAgencies.length} emptyText="No data" option={ikAgBubbleOption} />
+            <EChartCard title="Kits by camp or settlement" loading={loading} isEmpty={!sortedLocations.length} emptyText="No data" option={ikLocBarOption} />
+            <EChartCard title="Kits per cycle" loading={loading} isEmpty={!ikCycles.length} emptyText="No data" option={ikCycleLineOption} />
 
             <div style={{ gridColumn: "1 / -1" }}>
               <details className="ov-cycle-details">
@@ -990,17 +1154,19 @@ export default function BridgeDashboard() {
         ) : (
           <>
             <EChartCard
-              title="Cash payment funnel"
+              title="Where people drop out"
               loading={loading}
               isEmpty={!onListTot}
-              option={cashFunnelOption}
-              headerAction={<ExpandBtn title="Cash payment funnel" onClick={(e) => openPanel("stage", e)} />}
+              emptyText="No data"
+              option={cashDropoutOption}
+              headerAction={<ExpandBtn title="Where people drop out" onClick={(e) => openPanel("stage", e)} />}
             />
 
             <EChartCard
               title="Paid per day (UGX)"
               loading={loading}
               isEmpty={!dailyItems.length}
+              emptyText="No data"
               option={dailyComboOption}
               headerAction={<ExpandBtn title="Paid per day (UGX)" onClick={(e) => openPanel("daily", e)} />}
             />
@@ -1009,6 +1175,7 @@ export default function BridgeDashboard() {
               title="Amount by programme and cycle"
               loading={loading}
               isEmpty={!cycleRows.length}
+              emptyText="No data"
               option={stackedCycleOption}
               headerAction={<ExpandBtn title="Amount by programme and cycle" onClick={(e) => openPanel("progCycle", e)} />}
             />
@@ -1017,6 +1184,7 @@ export default function BridgeDashboard() {
               title="Bank check"
               loading={loading}
               isEmpty={!ledgerDebTot && !ledgerCredTot}
+              emptyText="No data"
               option={bankCheckOption}
               headerExtra={
                 <span style={{ fontSize: "11px", fontWeight: 700, padding: "2px 8px", borderRadius: "999px", background: ledgerBalanced ? "#ecfdf5" : "#fef2f2", color: ledgerBalanced ? "#065f46" : "#991b1b", marginRight: "6px" }}>
@@ -1030,31 +1198,27 @@ export default function BridgeDashboard() {
               title="Paid people by region and settlement"
               loading={loading}
               isEmpty={!topSettlements.length}
+              emptyText="No data"
               option={regionStackedOption}
               headerAction={<ExpandBtn title="Paid people by region and settlement" onClick={(e) => openPanel("byRegion", e)} />}
             />
 
-            <ChartPanel
-              title="SPAR mapped details"
-              extraHeader={
+            <EChartCard
+              title="Bank accounts found"
+              loading={loading}
+              isEmpty={!entitledTot}
+              emptyText="No data"
+              option={bankGaugeOption}
+              headerExtra={
                 <span
-                  title={`Active SPAR: ${fmtCell(spar.active_mappings)} active links stored. Mapped: ${fmtCell(spar.mapped_beneficiaries)} of ${fmtCell(spar.entitled_beneficiaries)} entitled. Accounts found: ${fmtCell(spar.resolved_disbursements)} of ${fmtCell(spar.total_disbursements)} entitled.`}
+                  title={`Active SPAR: ${activeSparCount} active links stored. Mapped: ${fmtCell(spar.mapped_beneficiaries)} of ${fmtCell(spar.entitled_beneficiaries)} entitled. Accounts found: ${resolvedCount} of ${entitledDisbCount} entitled.`}
                   style={{ fontSize: "11px", fontWeight: 700, color: "#475569", cursor: "help", marginRight: "6px" }}
                 >
                   ⓘ
                 </span>
               }
-              onExpand={(e) => openPanel("spar", e)}
-            >
-              {loading ? (
-                <div className="empty-state" role="status">Loading…</div>
-              ) : (
-                <div className="ov-spar-gauges" style={{ height: "195px" }}>
-                  <EChartCard title="" loading={false} isEmpty={false} option={sparCovOption} />
-                  <EChartCard title="" loading={false} isEmpty={false} option={sparResOption} />
-                </div>
-              )}
-            </ChartPanel>
+              headerAction={<ExpandBtn title="Bank accounts found" onClick={(e) => openPanel("spar", e)} />}
+            />
 
             <div style={{ gridColumn: "1 / -1" }}>
               <details className="ov-cycle-details">
