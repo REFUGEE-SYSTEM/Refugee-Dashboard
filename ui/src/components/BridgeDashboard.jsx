@@ -238,19 +238,19 @@ export default function BridgeDashboard() {
         items.push({ kind: "drop", label: dropLabel, axisLabel: "", base: Math.max(0, items[items.length - 1].value - dropVal), value: dropVal, color: "#6366F1" });
       }
     };
-    pushStage("On the list", "On the\nlist", onListTot, "#64748B");
+    pushStage("On the list", "On list", onListTot, "#64748B");
     const notEntitled = Math.max(0, onListTot - entitledTot);
-    pushDrop(notEntitled, `${fmtUgx(notEntitled)} not entitled`);
+    pushDrop(notEntitled, `${fmtUgx(notEntitled)}\nnot entitled`);
     pushStage("Entitled", "Entitled", entitledTot, "#4F46E5");
     const noAcct = Math.max(0, entitledTot - withAcctTot);
     pushDrop(noAcct, `${fmtUgx(noAcct)} no registered\nbank account`);
-    pushStage("With a bank account", "With bank\naccount", withAcctTot, "#0284C7");
+    pushStage("With a bank account", "With\naccount", withAcctTot, "#0284C7");
     const notSent = Math.max(0, withAcctTot - sentTot);
-    pushDrop(notSent, `${fmtUgx(notSent)} not sent`);
-    pushStage("Payment sent", "Payment\nsent", sentTot, "#0D9488");
+    pushDrop(notSent, `${fmtUgx(notSent)}\nnot sent`);
+    pushStage("Payment sent", "Sent", sentTot, "#0D9488");
     const notConf = Math.max(0, sentTot - paidConfirmedTot);
-    pushDrop(notConf, `${fmtUgx(notConf)} not confirmed`);
-    pushStage("Paid and confirmed", "Paid &\nconfirmed", paidConfirmedTot, "#059669");
+    pushDrop(notConf, `${fmtUgx(notConf)}\nnot conf.`);
+    pushStage("Paid and confirmed", "Paid", paidConfirmedTot, "#059669");
     return items;
   }, [onListTot, entitledTot, withAcctTot, sentTot, paidConfirmedTot]);
 
@@ -285,7 +285,7 @@ export default function BridgeDashboard() {
         {
           type: "bar",
           stack: "drop",
-          barWidth: 26,
+          barWidth: 22,
           silent: true,
           itemStyle: { borderColor: "transparent", color: "transparent" },
           emphasis: { itemStyle: { borderColor: "transparent", color: "transparent" } },
@@ -294,7 +294,7 @@ export default function BridgeDashboard() {
         {
           type: "bar",
           stack: "drop",
-          barWidth: 26,
+          barWidth: 22,
           label: {
             show: true,
             position: "top",
@@ -562,8 +562,8 @@ export default function BridgeDashboard() {
           endAngle: -20,
           min: 0,
           max: 100,
-          center: ["50%", "58%"],
-          radius: "88%",
+          center: ["50%", "54%"],
+          radius: "86%",
           axisLine: {
             lineStyle: {
               width: 14,
@@ -575,7 +575,7 @@ export default function BridgeDashboard() {
           },
           pointer: {
             show: true,
-            length: "54%",
+            length: "48%",
             width: 5,
             itemStyle: { color: PRIMARY_INK },
           },
@@ -589,15 +589,15 @@ export default function BridgeDashboard() {
           splitLine: { length: 8, distance: -14, lineStyle: { color: "#ffffff", width: 2 } },
           axisLabel: { show: false },
           title: {
-            offsetCenter: [0, "34%"],
+            offsetCenter: [0, "56%"],
             fontSize: 10.5,
             fontWeight: 700,
             color: AXIS_TEXT,
           },
           detail: {
             valueAnimation: false,
-            offsetCenter: [0, "14%"],
-            fontSize: 22,
+            offsetCenter: [0, "32%"],
+            fontSize: 21,
             fontWeight: 800,
             color: PRIMARY_INK,
             formatter: "{value}%",
