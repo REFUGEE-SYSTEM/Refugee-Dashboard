@@ -70,7 +70,7 @@ export default function BridgeLedgerHumpsCard({
           );
         },
       },
-      grid: { left: 30, right: 30, top: 44, bottom: 24 },
+      grid: { left: 56, right: 56, top: 44, bottom: 24 },
       xAxis: {
         type: "category",
         boundaryGap: false,
