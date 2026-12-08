@@ -495,8 +495,44 @@
 }
 
 .ov-shell--bridge .ov-pay-grid {
-  grid-template-rows: minmax(265px, auto) minmax(250px, auto) auto;
-  height: auto;
+  grid-template-rows: minmax(265px, auto) minmax(265px, auto) auto !important;
+  height: auto !important;
+}
+
+.ov-shell--bridge .ov-card {
+  min-height: 250px;
+}
+
+.ov-mode-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  background: #e2e8f0;
+  padding: 3px;
+  border-radius: 999px;
+}
+
+.ov-mode-btn {
+  border: none;
+  background: transparent;
+  color: #334155;
+  font-size: 12px;
+  font-weight: 700;
+  padding: 5px 14px;
+  border-radius: 999px;
+  cursor: pointer;
+}
+
+.ov-mode-btn.is-active {
+  background: #0f2f63;
+  color: #ffffff;
+}
+
+.ov-kpi--muted {
+  background: #f8fafc;
+  border-color: #cbd5e1;
+  border-top-color: #94a3b8;
+  color: #475569;
 }
 
 .ov-bridge-bottom-grid {

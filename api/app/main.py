@@ -5,7 +5,11 @@ import psycopg2
 import psycopg2.extras
 from fastapi import Depends, FastAPI, HTTPException, Query
 
-from .bridge_metrics import compute_cash_bridge_metrics, compute_cash_cycles_and_attention
+from .bridge_metrics import (
+    compute_cash_bridge_metrics,
+    compute_cash_cycles_and_attention,
+    compute_inkind_bridge_metrics,
+)
 from .cache import TTLCache
 from .config import Settings, get_settings
 from .location_mapping import map_settlement_to_district, normalize_key
@@ -1700,6 +1704,106 @@ def bridge_by_region(f: BridgeFilters = Depends(_bridge_filters), settings: Sett
             for v in sorted(agg.values(), key=lambda x: (-x["paid_cnt"], -x["unpaid_cnt"], -x["amt"], x["settlement"]))
         ]
         return {"items": items}
+
+    return cache.get_or_set(key, _load)
+
+
+@app.get("/api/bridge/inkind/filters")
+def bridge_inkind_filters(settings: Settings = Depends(get_settings)):
+    cache = _get_cache(settings)
+
+    def _load():
+        pbms_progs = _get_all_pbms_programmes(settings)
+        where_ik, params_ik = build_bridge_envelope_where(BridgeFilters(envelope_source="pbms"), pbms_progs, benefit_type_mode="inkind")
+        with _connect(settings.db_host, settings.bridge_port, settings.bridge_db, settings.ro_user, settings.ro_password) as conn:
+            progs = _fetchall(conn, f"SELECT DISTINCT benefit_program_mnemonic AS v FROM disbursement_envelopes e WHERE {where_ik} ORDER BY 1", params_ik)
+            cycles = _fetchall(conn, f"SELECT DISTINCT COALESCE(NULLIF(cycle_code_mnemonic, ''), (created_at AT TIME ZONE 'UTC' AT TIME ZONE 'Asia/Kolkata')::date::text) AS v FROM disbursement_envelopes e WHERE {where_ik} ORDER BY 1", params_ik)
+            codes = _fetchall(conn, f"SELECT DISTINCT benefit_code_mnemonic AS v FROM disbursement_envelopes e WHERE {where_ik} ORDER BY 1", params_ik)
+        return {
+            "programmes": [r["v"] for r in progs],
+            "cycles": [r["v"] for r in cycles],
+            "benefit_codes": [r["v"] for r in codes],
+        }
+
+    return cache.get_or_set("bridge:inkind:filters", _load)
+
+
+@app.get("/api/bridge/inkind/overview")
+def bridge_inkind_overview(f: BridgeFilters = Depends(_bridge_filters), settings: Settings = Depends(get_settings)):
+    cache = _get_cache(settings)
+    key = f"bridge:inkind:overview:{f}"
+
+    def _load():
+        m = settings.min_cell_size
+        pbms_progs = _get_all_pbms_programmes(settings)
+        where_ik, params_ik = build_bridge_envelope_where(f, pbms_progs, benefit_type_mode="inkind")
+        with _connect(settings.db_host, settings.bridge_port, settings.bridge_db, settings.ro_user, settings.ro_password) as conn:
+            env_rows = _fetchall(
+                conn,
+                f"""
+                SELECT
+                  e.id,
+                  e.benefit_program_mnemonic,
+                  COALESCE(NULLIF(e.cycle_code_mnemonic, ''), (e.created_at AT TIME ZONE 'UTC' AT TIME ZONE 'Asia/Kolkata')::date::text) AS cycle_code_mnemonic,
+                  e.number_of_disbursements,
+                  e.total_disbursement_quantity,
+                  e.created_at,
+                  e.updated_at
+                FROM disbursement_envelopes e
+                WHERE {where_ik}
+                ORDER BY e.created_at ASC
+                """,
+                params_ik,
+            )
+            disb_rows = _fetchall(
+                conn,
+                f"""
+                SELECT
+                  d.id,
+                  d.disbursement_envelope_id,
+                  COALESCE(d.disbursement_quantity, 0)::float AS disbursement_quantity
+                FROM disbursements d
+                JOIN disbursement_envelopes e ON e.id = d.disbursement_envelope_id
+                WHERE {where_ik}
+                """,
+                params_ik,
+            )
+            try:
+                geo_rows = _fetchall(
+                    conn,
+                    f"""
+                    SELECT
+                      g.disbursement_envelope_id,
+                      g.administrative_zone_mnemonic_large,
+                      g.administrative_zone_mnemonic_small,
+                      g.no_of_beneficiaries,
+                      g.total_quantity,
+                      g.warehouse_mnemonic,
+                      g.agency_mnemonic
+                    FROM disbursement_batch_control_geo g
+                    JOIN disbursement_envelopes e ON e.id = g.disbursement_envelope_id
+                    WHERE {where_ik}
+                    """,
+                    params_ik,
+                )
+            except psycopg2.errors.InsufficientPrivilege:
+                raise HTTPException(
+                    status_code=503,
+                    detail="In-kind dashboard requires read access to Bridge geo tables. Run scripts/grant-dashboard-inkind.sh.",
+                )
+            try:
+                notif_row = _fetchone(conn, "SELECT COUNT(*) AS cnt FROM notification_logs")
+                notif_count = int((notif_row or {}).get("cnt") or 0)
+            except psycopg2.errors.InsufficientPrivilege:
+                notif_count = 0
+
+        return compute_inkind_bridge_metrics(
+            env_rows,
+            disb_rows,
+            geo_rows,
+            notif_count=notif_count,
+            min_cell_size=m,
+        )
 
     return cache.get_or_set(key, _load)
 

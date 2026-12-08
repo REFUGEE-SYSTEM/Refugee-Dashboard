@@ -1,8 +1,37 @@
-"""Unified cash disbursement metric definitions matching PBMS Monitoring & Final Report."""
+"""Unified cash and in-kind disbursement metric definitions matching PBMS Monitoring & Final Report."""
 
+import re
+from datetime import datetime
 from typing import Any, Dict, Iterable, List, Optional, Set
 
 from .queries import suppress_count
+
+_MONTHS_SHORT = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
+
+
+def humanize_code(val: Optional[str], fallback: str = "Not recorded") -> str:
+    """Replace underscores with spaces cleanly without returning raw technical tokens."""
+    s = re.sub(r"_+", " ", (val or "").strip()).strip()
+    return s if s else fallback
+
+
+def format_ist_datetime(dt_val: Any) -> str:
+    """Format a UTC datetime or ISO string in IST (D MMM YYYY, HH:MM IST)."""
+    if not dt_val:
+        return "Not available"
+    if isinstance(dt_val, str):
+        try:
+            dt_val = datetime.fromisoformat(dt_val.replace("Z", "+00:00"))
+        except ValueError:
+            return dt_val
+    if isinstance(dt_val, datetime):
+        from datetime import timedelta, timezone
+
+        if dt_val.tzinfo is None:
+            dt_val = dt_val.replace(tzinfo=timezone.utc)
+        ist = dt_val.astimezone(timezone(timedelta(hours=5, minutes=30)))
+        return f"{ist.day} {_MONTHS_SHORT[ist.month - 1]} {ist.year}, {ist.strftime('%H:%M')} IST"
+    return str(dt_val)
 
 
 def is_entitled_row(row: Dict[str, Any]) -> bool:
@@ -263,6 +292,180 @@ def compute_cash_cycles_and_attention(
             attention.append({"severity": "warn", "text": f"Funds reservation pending for {cyc_lbl}"})
 
     return {
+        "cycles": cycles,
+        "attention_items": attention,
+    }
+
+
+def compute_inkind_bridge_metrics(
+    env_rows: Iterable[Dict[str, Any]],
+    disb_rows: Iterable[Dict[str, Any]],
+    geo_rows: Iterable[Dict[str, Any]],
+    notif_count: int = 0,
+    min_cell_size: int = 0,
+) -> Dict[str, Any]:
+    """Compute Stage 4 in-kind KPIs, funnel, warehouse/agency/location/cycle breakdowns, and attention items."""
+    envs = list(env_rows)
+    disbs = list(disb_rows)
+    geos = list(geo_rows)
+
+    on_list = len(disbs)
+    entitled_disbs = [d for d in disbs if float(d.get("disbursement_quantity") or 0) > 0]
+    entitled_people = len(entitled_disbs)
+    kits_declared = int(round(sum(float(d.get("disbursement_quantity") or 0) for d in entitled_disbs)))
+    if kits_declared == 0 and envs:
+        kits_declared = int(round(sum(float(e.get("total_disbursement_quantity") or 0) for e in envs)))
+
+    wh_agg: Dict[str, Dict[str, Any]] = {}
+    ag_agg: Dict[str, Dict[str, Any]] = {}
+    loc_agg: Dict[str, Dict[str, Any]] = {}
+    geo_by_env: Dict[str, List[Dict[str, Any]]] = {}
+
+    kits_assigned_wh = 0
+    kits_assigned_ag = 0
+    kits_loc_matched = 0
+    missing_wh_geos = 0
+    missing_ag_geos = 0
+
+    for g in geos:
+        eid = str(g.get("disbursement_envelope_id") or "")
+        geo_by_env.setdefault(eid, []).append(g)
+        qty = int(round(float(g.get("total_quantity") or 0)))
+        ppl = int(g.get("no_of_beneficiaries") or 0)
+        loc_raw = g.get("administrative_zone_mnemonic_small") or g.get("administrative_zone_mnemonic_large") or ""
+        loc_lbl = humanize_code(loc_raw, "Unknown location")
+        if loc_raw:
+            kits_loc_matched += qty
+        l_cur = loc_agg.setdefault(loc_lbl, {"label": loc_lbl, "kits": 0, "people": 0})
+        l_cur["kits"] += qty
+        l_cur["people"] += ppl
+
+        wh_raw = (g.get("warehouse_mnemonic") or "").strip()
+        if wh_raw:
+            kits_assigned_wh += qty
+            wh_lbl = humanize_code(wh_raw)
+            w_cur = wh_agg.setdefault(wh_lbl, {"label": wh_lbl, "kits": 0, "people": 0})
+            w_cur["kits"] += qty
+            w_cur["people"] += ppl
+        elif qty > 0:
+            missing_wh_geos += 1
+
+        ag_raw = (g.get("agency_mnemonic") or "").strip()
+        if ag_raw:
+            kits_assigned_ag += qty
+            ag_lbl = humanize_code(ag_raw)
+            a_cur = ag_agg.setdefault(ag_lbl, {"label": ag_lbl, "kits": 0, "people": 0})
+            a_cur["kits"] += qty
+            a_cur["people"] += ppl
+        elif qty > 0:
+            missing_ag_geos += 1
+
+    not_assigned_yet = max(0, kits_declared - kits_assigned_wh)
+
+    # Per-cycle aggregation
+    disb_by_env: Dict[str, List[Dict[str, Any]]] = {}
+    for d in disbs:
+        disb_by_env.setdefault(str(d.get("disbursement_envelope_id") or ""), []).append(d)
+
+    cycle_agg: Dict[tuple, Dict[str, Any]] = {}
+    no_loc_cycles: List[str] = []
+    for e in envs:
+        eid = str(e.get("id") or "")
+        prog = e.get("benefit_program_mnemonic") or "In-kind programme"
+        cyc = e.get("cycle_code_mnemonic") or "Cycle"
+        e_disbs = disb_by_env.get(eid, [])
+        e_entitled = [d for d in e_disbs if float(d.get("disbursement_quantity") or 0) > 0]
+        e_kits = int(round(sum(float(d.get("disbursement_quantity") or 0) for d in e_entitled)))
+        if e_kits == 0:
+            e_kits = int(round(float(e.get("total_disbursement_quantity") or 0)))
+        e_geos = geo_by_env.get(eid, [])
+        e_assigned = int(round(sum(float(g.get("total_quantity") or 0) for g in e_geos if (g.get("warehouse_mnemonic") or "").strip())))
+        if e_kits > 0 and not e_geos:
+            no_loc_cycles.append(cyc)
+
+        cur = cycle_agg.setdefault(
+            (prog, cyc),
+            {
+                "programme": prog,
+                "cycle_name": cyc,
+                "on_list": 0,
+                "entitled": 0,
+                "assigned": 0,
+                "last_ts": e.get("updated_at") or e.get("created_at"),
+            },
+        )
+        cur["on_list"] += len(e_disbs) or int(e.get("number_of_disbursements") or 0)
+        cur["entitled"] += len(e_entitled) or e_kits
+        cur["assigned"] += e_assigned
+        cand_ts = e.get("updated_at") or e.get("created_at")
+        if cand_ts and (not cur["last_ts"] or str(cand_ts) > str(cur["last_ts"])):
+            cur["last_ts"] = cand_ts
+
+    cycles: List[Dict[str, Any]] = []
+    for (_prog, _cyc), c in sorted(cycle_agg.items(), key=lambda x: (x[0][0], x[0][1])):
+        ent = c["entitled"]
+        asg = c["assigned"]
+        if ent == 0:
+            st = "No one entitled"
+        elif asg >= ent:
+            st = "Assigned to warehouses; awaiting delivery confirmation"
+        elif asg > 0:
+            st = f"{asg} of {ent} assigned"
+        else:
+            st = "Waiting for warehouse assignment"
+        cycles.append(
+            {
+                "programme": c["programme"],
+                "cycle_name": c["cycle_name"],
+                "on_list": suppress_count(c["on_list"], min_cell_size),
+                "entitled": suppress_count(ent, min_cell_size),
+                "assigned": suppress_count(asg, min_cell_size),
+                "delivered": "Not available",
+                "last_update_ist": format_ist_datetime(c["last_ts"]),
+                "status": st,
+            }
+        )
+
+    attention: List[Dict[str, str]] = []
+    if no_loc_cycles:
+        attention.append({"severity": "warn", "text": f"No location match yet for {', '.join(no_loc_cycles)}"})
+    if missing_wh_geos > 0:
+        attention.append({"severity": "warn", "text": f"{missing_wh_geos} locations have no warehouse assigned"})
+    if missing_ag_geos > 0:
+        attention.append({"severity": "warn", "text": f"{missing_ag_geos} locations have no agency assigned"})
+
+    not_assigned_reason = (
+        "All entitled kits assigned to warehouses"
+        if not_assigned_yet == 0
+        else "Waiting for location or warehouse assignment"
+    )
+
+    return {
+        "kpis": {
+            "kits_declared": suppress_count(kits_declared, min_cell_size),
+            "entitled_people": suppress_count(entitled_people, min_cell_size),
+            "on_list": suppress_count(on_list, min_cell_size),
+            "kits_assigned_warehouse": suppress_count(kits_assigned_wh, min_cell_size),
+            "locations_identified": suppress_count(len(loc_agg), min_cell_size),
+            "warehouses_used": suppress_count(len(wh_agg), min_cell_size),
+            "agencies_used": suppress_count(len(ag_agg), min_cell_size),
+            "deliveries_confirmed": None,
+            "deliveries_note": "Not available: no delivery confirmation feed yet",
+            "not_assigned_yet": suppress_count(not_assigned_yet, min_cell_size),
+            "not_assigned_reason": not_assigned_reason,
+            "partner_messages_count": suppress_count(notif_count, min_cell_size),
+            "partner_messages_note": "Switched off in this demo" if notif_count == 0 else f"{notif_count} messages sent",
+        },
+        "funnel": [
+            {"key": "entitled", "label": "Entitled", "value": kits_declared},
+            {"key": "location", "label": "Location identified", "value": kits_loc_matched},
+            {"key": "warehouse", "label": "Warehouse assigned", "value": kits_assigned_wh},
+            {"key": "agency", "label": "Agency assigned", "value": kits_assigned_ag},
+            {"key": "delivered", "label": "Delivered", "value": None, "note": "Not available: no delivery confirmation feed yet"},
+        ],
+        "by_warehouse": sorted(wh_agg.values(), key=lambda x: (-x["kits"], x["label"])),
+        "by_agency": sorted(ag_agg.values(), key=lambda x: (-x["kits"], x["label"])),
+        "by_location": sorted(loc_agg.values(), key=lambda x: (-x["kits"], x["label"])),
         "cycles": cycles,
         "attention_items": attention,
     }

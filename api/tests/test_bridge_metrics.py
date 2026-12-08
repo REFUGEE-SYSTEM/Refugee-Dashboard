@@ -6,6 +6,7 @@ from app.bridge_metrics import (
     classify_cash_entitled_row,
     compute_cash_bridge_metrics,
     compute_cash_cycles_and_attention,
+    compute_inkind_bridge_metrics,
     has_registered_account,
     is_entitled_row,
 )
@@ -361,6 +362,74 @@ class TestBridgeMetrics(unittest.TestCase):
             self.assertIn("e.cycle_code_mnemonic = %s", sql)
             self.assertIn("Asia/Kolkata", sql)
             self.assertIn("Disbursement Cycle 2", params)
+
+    def test_inkind_aggregations_language_and_pii_guard(self):
+        import json
+
+        envs = [
+            {
+                "id": "env-ik-1",
+                "benefit_program_mnemonic": "RWCNSP",
+                "cycle_code_mnemonic": "Disbursement Cycle 5",
+                "number_of_disbursements": 48,
+                "total_disbursement_quantity": 17,
+                "created_at": "2026-12-07T07:16:00",
+                "updated_at": "2026-12-07T07:20:00",
+            }
+        ]
+        disbs = [{"id": f"e{i}", "disbursement_envelope_id": "env-ik-1", "disbursement_quantity": 1.0} for i in range(17)] + [
+            {"id": f"z{i}", "disbursement_envelope_id": "env-ik-1", "disbursement_quantity": 0.0} for i in range(31)
+        ]
+        geos = [
+            {
+                "disbursement_envelope_id": "env-ik-1",
+                "administrative_zone_mnemonic_large": "MADI_OKOLO",
+                "administrative_zone_mnemonic_small": "RHINO_CAMP",
+                "no_of_beneficiaries": 10,
+                "total_quantity": 10.0,
+                "warehouse_mnemonic": "WH_KAMPALA_001",
+                "agency_mnemonic": "AG_UNHCR_UG_001",
+            },
+            {
+                "disbursement_envelope_id": "env-ik-1",
+                "administrative_zone_mnemonic_large": "YUMBE",
+                "administrative_zone_mnemonic_small": "BIDI_BIDI",
+                "no_of_beneficiaries": 7,
+                "total_quantity": 7.0,
+                "warehouse_mnemonic": "WH_BIDIBIDI_001",
+                "agency_mnemonic": "AG_OPM_UG_001",
+            },
+        ]
+        ik = compute_inkind_bridge_metrics(envs, disbs, geos, notif_count=0)
+        self.assertEqual(ik["kpis"]["kits_declared"]["value"], 17)
+        self.assertEqual(ik["kpis"]["entitled_people"]["value"], 17)
+        self.assertEqual(ik["kpis"]["kits_assigned_warehouse"]["value"], 17)
+        self.assertEqual(ik["kpis"]["locations_identified"]["value"], 2)
+        self.assertEqual(ik["kpis"]["warehouses_used"]["value"], 2)
+        self.assertEqual(ik["kpis"]["agencies_used"]["value"], 2)
+        self.assertIsNone(ik["kpis"]["deliveries_confirmed"])
+        self.assertEqual(ik["kpis"]["deliveries_note"], "Not available: no delivery confirmation feed yet")
+        self.assertEqual(ik["kpis"]["partner_messages_note"], "Switched off in this demo")
+        self.assertEqual(ik["kpis"]["not_assigned_yet"]["value"], 0)
+        self.assertEqual(ik["attention_items"], [])
+        self.assertIn("IST", ik["cycles"][0]["last_update_ist"])
+
+        # Language check: no underscores in humanized labels
+        for grp in (ik["by_warehouse"], ik["by_agency"], ik["by_location"]):
+            for item in grp:
+                self.assertNotIn("_", item["label"])
+
+        # PII guard on entire serialized payload
+        serialized = json.dumps(ik)
+        for pii_key in ("beneficiary_name", "beneficiary_phone", "beneficiary_email", "recipient", "payload"):
+            self.assertNotIn(pii_key, serialized)
+
+        # Missing warehouse / agency -> Needs attention items
+        geos_missing = [{**geos[0], "warehouse_mnemonic": "", "agency_mnemonic": ""}]
+        ik_miss = compute_inkind_bridge_metrics(envs, disbs, geos_missing)
+        texts = [a["text"] for a in ik_miss["attention_items"]]
+        self.assertTrue(any("no warehouse assigned" in t for t in texts))
+        self.assertTrue(any("no agency assigned" in t for t in texts))
 
 
 if __name__ == "__main__":

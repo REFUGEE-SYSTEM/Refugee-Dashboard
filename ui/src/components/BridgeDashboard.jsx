@@ -16,12 +16,22 @@ function fmtUgx(val) {
 }
 
 export default function BridgeDashboard() {
+  const initialMode = useMemo(() => {
+    if (typeof window !== "undefined") {
+      const m = new URLSearchParams(window.location.search).get("mode");
+      if (m === "inkind") return "inkind";
+    }
+    return "cash";
+  }, []);
+  const [mode, setMode] = useState(initialMode);
   const [filtersMeta, setFiltersMeta] = useState(null);
+  const [inkindFiltersMeta, setInkindFiltersMeta] = useState(null);
   const [filters, setFilters] = useState({});
   const [refreshTick, setRefreshTick] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [data, setData] = useState({});
+  const [inkindData, setInkindData] = useState(null);
   const [asOf, setAsOf] = useState(() => formatTimeIST(new Date()));
   const [expandedPanel, setExpandedPanel] = useState(null);
   const lastExpandBtnRef = useRef(null);
@@ -30,6 +40,9 @@ export default function BridgeDashboard() {
     fetchJson("/api/bridge/filters")
       .then(setFiltersMeta)
       .catch((e) => setError(e.message));
+    fetchJson("/api/bridge/inkind/filters")
+      .then(setInkindFiltersMeta)
+      .catch(() => {});
   }, []);
 
   useEffect(() => {
@@ -37,6 +50,25 @@ export default function BridgeDashboard() {
     setLoading(true);
     setError("");
     const qs = buildQuery(filters);
+
+    if (mode === "inkind") {
+      fetchJson(`/api/bridge/inkind/overview${qs}`)
+        .then((res) => {
+          if (!cancelled) {
+            setInkindData(res);
+            setAsOf(formatTimeIST(new Date()));
+          }
+        })
+        .catch((e) => {
+          if (!cancelled) setError(e.message);
+        })
+        .finally(() => {
+          if (!cancelled) setLoading(false);
+        });
+      return () => {
+        cancelled = true;
+      };
+    }
 
     const endpoints = {
       kpis: `/api/bridge/kpis${qs}`,
@@ -68,7 +100,7 @@ export default function BridgeDashboard() {
     return () => {
       cancelled = true;
     };
-  }, [filters, refreshTick]);
+  }, [filters, refreshTick, mode]);
 
   const setFilter = useCallback((key, value) => {
     setFilters((prev) => ({ ...prev, [key]: value }));
@@ -579,7 +611,127 @@ export default function BridgeDashboard() {
     return map[expandedPanel] || null;
   }, [expandedPanel, onListTot, paidConfirmedTot, funnelOption, funnelSteps, paymentStatusRows, dailyOption, dailyItems, cycleBarOption, cycleBarItems, ledgerData, ledgerDebTot, ledgerCredTot, ledgerDebTx, ledgerCredTx, ledgerDiff, ledgerBalance, loading, regionOption, regionItems, sparCovOption, spar]);
 
+  const ik = inkindData?.kpis || {};
+  const ikFunnel = inkindData?.funnel || [];
+  const ikWarehouses = inkindData?.by_warehouse || [];
+  const ikAgencies = inkindData?.by_agency || [];
+  const ikLocations = inkindData?.by_location || [];
+  const ikCycles = inkindData?.cycles || [];
+  const ikAttention = inkindData?.attention_items || [];
+
+  const inkindKpiCards = useMemo(
+    () => [
+      {
+        tone: "sand",
+        label: "Kits declared",
+        value: fmtCell(ik.kits_declared),
+        sub: `${fmtCell(ik.entitled_people)} entitled people`,
+        title: "Total entitled kits declared across in-kind cycles.",
+      },
+      {
+        tone: "indigo",
+        label: "Kits assigned to warehouse",
+        value: fmtCell(ik.kits_assigned_warehouse),
+        sub: "Ready for distribution",
+        title: "Kits assigned to warehouses across locations.",
+      },
+      {
+        tone: "sky",
+        label: "Locations identified",
+        value: fmtCell(ik.locations_identified),
+        sub: "Camps or settlements",
+        title: "Distinct settlements/locations matched.",
+      },
+      {
+        tone: "emerald",
+        label: "Warehouses used",
+        value: fmtCell(ik.warehouses_used),
+        sub: "Assigned storage sites",
+        title: "Distinct warehouses assigned.",
+      },
+      {
+        tone: "olive",
+        label: "Agencies used",
+        value: fmtCell(ik.agencies_used),
+        sub: "Distribution partners",
+        title: "Distinct distribution partner agencies assigned.",
+      },
+      {
+        tone: "muted",
+        label: "Deliveries confirmed",
+        value: "Not available",
+        sub: ik.deliveries_note || "Not available: no delivery confirmation feed yet",
+        title: "No proof-of-delivery confirmation feed is connected yet.",
+      },
+      {
+        tone: "amber",
+        label: "Not assigned yet",
+        value: fmtCell(ik.not_assigned_yet),
+        sub: ik.not_assigned_reason || "All entitled kits assigned",
+        title: "Entitled kits not yet assigned to a warehouse.",
+      },
+    ],
+    [ik]
+  );
+
+  const makeInkindBarOption = useCallback((rows, color, unitWord = "kits") => {
+    const maxK = Math.max(1, ...rows.map((r) => Number(r.kits || 0)));
+    return {
+      tooltip: {
+        trigger: "axis",
+        axisPointer: { type: "shadow" },
+        formatter: (params) => {
+          const it = rows[params?.[0]?.dataIndex ?? 0];
+          if (!it) return "";
+          return `<b>${it.label}</b><br/>Kits: <b>${it.kits}</b><br/>People: <b>${it.people}</b>`;
+        },
+      },
+      grid: { left: 132, right: 92, top: 8, bottom: 16 },
+      xAxis: { type: "value", max: Math.ceil(maxK * 1.15), show: false },
+      yAxis: {
+        type: "category",
+        inverse: true,
+        data: rows.map((r) => r.label),
+        axisLine: { show: false },
+        axisTick: { show: false },
+        axisLabel: { fontSize: 10.5, color: PRIMARY_INK },
+      },
+      series: [
+        {
+          type: "bar",
+          barWidth: 14,
+          itemStyle: { color, borderRadius: [0, 6, 6, 0] },
+          label: {
+            show: true,
+            position: "right",
+            fontSize: 10,
+            fontWeight: 700,
+            color: PRIMARY_INK,
+            formatter: (p) => {
+              const it = rows[p.dataIndex];
+              return it ? `${it.kits} ${unitWord} · ${it.people} people` : `${p.value}`;
+            },
+          },
+          data: rows.map((r) => Number(r.kits || 0)),
+        },
+      ],
+    };
+  }, []);
+
+  const ikWhOption = useMemo(() => makeInkindBarOption(ikWarehouses, "#0284C7"), [ikWarehouses, makeInkindBarOption]);
+  const ikAgOption = useMemo(() => makeInkindBarOption(ikAgencies, "#7C3AED"), [ikAgencies, makeInkindBarOption]);
+  const ikLocOption = useMemo(() => makeInkindBarOption(ikLocations.slice(0, 6), "#059669"), [ikLocations, makeInkindBarOption]);
+  const ikCycleOption = useMemo(
+    () =>
+      makeInkindBarOption(
+        ikCycles.map((c) => ({ label: c.cycle_name, kits: c.entitled?.value ?? 0, people: c.entitled?.value ?? 0 })),
+        "#D97706"
+      ),
+    [ikCycles, makeInkindBarOption]
+  );
+
   const config = DASHBOARD_CONFIGS.bridge;
+  const activeMeta = mode === "inkind" ? (inkindFiltersMeta || {}) : (filtersMeta || {});
 
   return (
     <DashboardShell
@@ -590,16 +742,16 @@ export default function BridgeDashboard() {
       activeFilterCount={activeFilterCount}
       onClearFilters={() => setFilters(INITIAL_FILTERS)}
       onRefresh={() => setRefreshTick((n) => n + 1)}
-      kpiCards={kpiCards}
-      expandedPanel={expandedModalConfig}
+      kpiCards={mode === "inkind" ? inkindKpiCards : kpiCards}
+      expandedPanel={mode === "inkind" ? null : expandedModalConfig}
       onCloseExpanded={() => setExpandedPanel(null)}
       returnFocusRef={lastExpandBtnRef}
       panelsGridClass="ov-pay-grid"
       filterControls={(dispatchSide) => (
         <>
-          <SidebarSelect id="br-prog" label="Programme" value={filters.programme || ""} options={filtersMeta?.programmes || []} onChange={(v) => setFilter("programme", v)} onSelectOpen={() => dispatchSide({ type: "SELECT_OPEN" })} onSelectClose={() => dispatchSide({ type: "SELECT_CLOSE" })} />
-          <SidebarSelect id="br-cyc" label="Cycle" value={filters.cycle_name || ""} options={filtersMeta?.cycles || []} onChange={(v) => setFilter("cycle_name", v)} onSelectOpen={() => dispatchSide({ type: "SELECT_OPEN" })} onSelectClose={() => dispatchSide({ type: "SELECT_CLOSE" })} />
-          <SidebarSelect id="br-code" label="Benefit" value={filters.benefit_code || ""} options={filtersMeta?.benefit_codes || []} formatOption={formatCodeLabel} onChange={(v) => setFilter("benefit_code", v)} onSelectOpen={() => dispatchSide({ type: "SELECT_OPEN" })} onSelectClose={() => dispatchSide({ type: "SELECT_CLOSE" })} />
+          <SidebarSelect id="br-prog" label="Programme" value={filters.programme || ""} options={activeMeta?.programmes || []} onChange={(v) => setFilter("programme", v)} onSelectOpen={() => dispatchSide({ type: "SELECT_OPEN" })} onSelectClose={() => dispatchSide({ type: "SELECT_CLOSE" })} />
+          <SidebarSelect id="br-cyc" label="Cycle" value={filters.cycle_name || ""} options={activeMeta?.cycles || []} onChange={(v) => setFilter("cycle_name", v)} onSelectOpen={() => dispatchSide({ type: "SELECT_OPEN" })} onSelectClose={() => dispatchSide({ type: "SELECT_CLOSE" })} />
+          <SidebarSelect id="br-code" label="Benefit" value={filters.benefit_code || ""} options={activeMeta?.benefit_codes || []} formatOption={formatCodeLabel} onChange={(v) => setFilter("benefit_code", v)} onSelectOpen={() => dispatchSide({ type: "SELECT_OPEN" })} onSelectClose={() => dispatchSide({ type: "SELECT_CLOSE" })} />
           <div className="ov-filter-field">
             <label htmlFor="br-from">From date (IST)</label>
             <input id="br-from" type="date" value={filters.date_from || ""} onChange={(e) => setFilter("date_from", e.target.value)} />
@@ -608,11 +760,139 @@ export default function BridgeDashboard() {
             <label htmlFor="br-to">To date (IST)</label>
             <input id="br-to" type="date" value={filters.date_to || ""} onChange={(e) => setFilter("date_to", e.target.value)} />
           </div>
-          <SidebarSelect id="br-stg" label="Payment status" value={filters.payment_stage || ""} options={filtersMeta?.payment_stages || []} onChange={(v) => setFilter("payment_stage", v)} onSelectOpen={() => dispatchSide({ type: "SELECT_OPEN" })} onSelectClose={() => dispatchSide({ type: "SELECT_CLOSE" })} />
+          {mode === "cash" && (
+            <SidebarSelect id="br-stg" label="Payment status" value={filters.payment_stage || ""} options={filtersMeta?.payment_stages || []} onChange={(v) => setFilter("payment_stage", v)} onSelectOpen={() => dispatchSide({ type: "SELECT_OPEN" })} onSelectClose={() => dispatchSide({ type: "SELECT_CLOSE" })} />
+          )}
         </>
       )}
       panelsContent={
         <>
+          <div style={{ gridColumn: "1 / -1", display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: "-4px" }}>
+            <div className="ov-mode-switch" role="tablist" aria-label="Bridge view mode">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={mode === "cash"}
+                className={`ov-mode-btn ${mode === "cash" ? "is-active" : ""}`}
+                onClick={() => { setMode("cash"); setFilters(INITIAL_FILTERS); }}
+              >
+                Cash
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={mode === "inkind"}
+                className={`ov-mode-btn ${mode === "inkind" ? "is-active" : ""}`}
+                onClick={() => { setMode("inkind"); setFilters(INITIAL_FILTERS); }}
+              >
+                In-kind
+              </button>
+            </div>
+            <span style={{ fontSize: "12px", color: "#475569" }}>
+              {mode === "inkind" ? "In-kind kit distribution across warehouses and agencies" : "Cash payments and bank statement matching"}
+            </span>
+          </div>
+
+          {mode === "inkind" ? (
+            <>
+              <ChartPanel title="In-kind funnel" subtitle="From entitled kits to delivery confirmation">
+                {loading ? (
+                  <div className="empty-state" role="status">Loading…</div>
+                ) : (
+                  <div className="ov-funnel-list">
+                    {ikFunnel.map((step) => {
+                      const base = Math.max(1, Number(ik.kits_declared?.value ?? 1));
+                      const pct = step.value === null ? 0 : Math.round((100 * Number(step.value || 0)) / base);
+                      return (
+                        <div className="ov-funnel-row" key={step.key}>
+                          <span>{step.label}</span>
+                          {step.value === null ? (
+                            <span style={{ fontSize: "11px", color: "#64748b", gridColumn: "2 / 4" }}>{step.note}</span>
+                          ) : (
+                            <>
+                              <div className="ov-funnel-track">
+                                <div className="ov-funnel-fill" style={{ width: `${pct}%`, backgroundColor: "#059669" }} />
+                              </div>
+                              <strong style={{ textAlign: "right" }}>{step.value}</strong>
+                            </>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </ChartPanel>
+
+              <EChartCard title="Kits by warehouse" loading={loading} isEmpty={!ikWarehouses.length} option={ikWhOption} headerExtra={<span className="ov-card-subtitle">Kits and people</span>} />
+              <EChartCard title="Kits by agency" loading={loading} isEmpty={!ikAgencies.length} option={ikAgOption} headerExtra={<span className="ov-card-subtitle">Kits and people</span>} />
+              <EChartCard title="Kits by location" loading={loading} isEmpty={!ikLocations.length} option={ikLocOption} headerExtra={<span className="ov-card-subtitle">Entitled kits and people by settlement</span>} />
+              <EChartCard title="Kits per cycle" loading={loading} isEmpty={!ikCycles.length} option={ikCycleOption} />
+
+              <ChartPanel title="Partner messages" subtitle="Warehouse, agency, and beneficiary notifications">
+                <div className="ov-attention-ok" style={{ background: "#f1f5f9", borderColor: "#cbd5e1", color: "#334155" }}>
+                  {ik.partner_messages_note || "Switched off in this demo"}
+                </div>
+                <div style={{ marginTop: "10px", fontSize: "12px", color: "#475569" }}>
+                  Deliveries confirmed: {ik.deliveries_note || "Not available: no delivery confirmation feed yet"}
+                </div>
+              </ChartPanel>
+
+              <div className="ov-bridge-bottom-grid" style={{ gridColumn: "1 / -1" }}>
+                <ChartPanel title="Needs attention" subtitle="In-kind issues to follow up on">
+                  {loading ? (
+                    <div className="empty-state" role="status">Loading…</div>
+                  ) : !ikAttention.length ? (
+                    <div className="ov-attention-ok">Nothing needs attention</div>
+                  ) : (
+                    <div className="ov-attention-list">
+                      {ikAttention.map((it, idx) => (
+                        <div className="ov-attention-item" key={idx}>
+                          <span>•</span>
+                          <span>{it.text}</span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </ChartPanel>
+
+                <ChartPanel title="In-kind cycle status" subtitle="One row per cycle (times in IST)">
+                  {loading ? (
+                    <div className="empty-state" role="status">Loading…</div>
+                  ) : !ikCycles.length ? (
+                    <div className="empty-state">No in-kind cycles match filters.</div>
+                  ) : (
+                    <div style={{ overflowX: "auto" }}>
+                      <table className="ov-cycle-table">
+                        <thead>
+                          <tr>
+                            <th>Cycle</th>
+                            <th>Entitled</th>
+                            <th>Assigned</th>
+                            <th>Delivered</th>
+                            <th>Last update (IST)</th>
+                            <th>Status</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {ikCycles.map((c, idx) => (
+                            <tr key={`${c.programme}-${c.cycle_name}-${idx}`}>
+                              <td>{c.cycle_name}</td>
+                              <td>{fmtCell(c.entitled)}</td>
+                              <td>{fmtCell(c.assigned)}</td>
+                              <td>{c.delivered}</td>
+                              <td>{c.last_update_ist}</td>
+                              <td>{c.status}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </ChartPanel>
+              </div>
+            </>
+          ) : (
+            <>
           {/* 1. Cash payment funnel + status breakdown */}
           <ChartPanel
             title="Cash payment funnel"
@@ -783,6 +1063,8 @@ export default function BridgeDashboard() {
               )}
             </ChartPanel>
           </div>
+            </>
+          )}
         </>
       }
     />

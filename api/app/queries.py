@@ -296,8 +296,12 @@ END
 def build_bridge_envelope_where(
     f: BridgeFilters,
     pbms_programmes: Optional[List[str]] = None,
+    benefit_type_mode: str = "cash",
 ) -> Tuple[str, List[Any]]:
-    clauses = ["COALESCE(e.benefit_type, 'CASH_DIGITAL') <> 'COMMODITY'"]
+    if benefit_type_mode == "inkind":
+        clauses = ["COALESCE(e.benefit_type, 'CASH_DIGITAL') = 'COMMODITY'"]
+    else:
+        clauses = ["COALESCE(e.benefit_type, 'CASH_DIGITAL') <> 'COMMODITY'"]
     params: List[Any] = []
     progs = list(pbms_programmes or [])
     if f.envelope_source == "pbms":
