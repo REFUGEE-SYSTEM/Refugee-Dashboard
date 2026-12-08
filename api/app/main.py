@@ -5,6 +5,7 @@ import psycopg2
 import psycopg2.extras
 from fastapi import Depends, FastAPI, HTTPException, Query
 
+from .bridge_metrics import compute_cash_bridge_metrics
 from .cache import TTLCache
 from .config import Settings, get_settings
 from .location_mapping import map_settlement_to_district, normalize_key
@@ -17,6 +18,7 @@ from .queries import (
     age_group_from_birth_date,
     build_bgtask_where,
     build_bridge_accounting_logs_sql,
+    build_bridge_cash_rows_sql,
     build_bridge_daily_disbursed_sql,
     build_bridge_disb_where,
     build_bridge_disbursement_stages_sql,
@@ -1364,39 +1366,21 @@ def bridge_kpis(f: BridgeFilters = Depends(_bridge_filters), settings: Settings 
     def _load():
         m = settings.min_cell_size
         pbms_progs = _get_all_pbms_programmes(settings)
-        f_sql, f_params = build_bridge_funnel_sql(f, pbms_progs)
-        d_sql, d_params = build_bridge_disbursement_stages_sql(f, pbms_progs)
+        sql, params = build_bridge_cash_rows_sql(f, pbms_progs)
         with _connect(settings.db_host, settings.bridge_port, settings.bridge_db, settings.ro_user, settings.ro_password) as conn:
-            funnel = _fetchone(conn, f_sql, f_params)
-            stages = _fetchall(conn, d_sql, d_params)
+            rows = _fetchall(conn, sql, params)
 
-        declared = int(funnel.get("declared_disbursements") or 0)
-        shipped = int(funnel.get("shipped_disbursements") or 0)
-        reconciled = int(funnel.get("reconciled_disbursements") or 0)
-        reversed_cnt = int(funnel.get("reversed_disbursements") or 0)
-        total_disbursed = float(funnel.get("declared_amount") or 0.0)
-
-        stage_map = {r["payment_stage"]: r for r in stages}
-        failed_cnt = reversed_cnt + int(stage_map.get("CANCELLED", {}).get("disbursement_count") or 0)
-        avg_sec = stage_map.get("RECONCILED", {}).get("avg_sec_to_reconcile")
-        if avg_sec is None:
-            for r in stages:
-                if r.get("avg_sec_to_reconcile") is not None:
-                    avg_sec = r["avg_sec_to_reconcile"]
-                    break
-        rev_rate = round(100.0 * failed_cnt / declared, 1) if declared > 0 else 0.0
-        pending_cnt = max(0, declared - reconciled - reversed_cnt)
-        success_rate = round(100.0 * min(declared, reconciled) / declared, 1) if declared > 0 else 0.0
-
+        metrics = compute_cash_bridge_metrics(rows, min_cell_size=m)
         return {
-            "declared_disbursements": suppress_count(declared, m),
-            "pending_payments": suppress_count(pending_cnt, m),
-            "shipped_to_bank": suppress_count(shipped, m),
-            "reconciled": suppress_count(reconciled, m),
-            "total_disbursed_ugx": {"value": total_disbursed, "suppressed": False},
-            "avg_sec_to_reconcile": float(avg_sec) if avg_sec is not None else None,
-            "success_rate": {"value": success_rate, "suppressed": False},
-            "reversal_or_failure_rate": {"value": rev_rate, "suppressed": False},
+            "on_list": metrics["on_list"],
+            "entitled": metrics["entitled"],
+            "with_account": metrics["with_account"],
+            "payments_sent": metrics["payments_sent"],
+            "paid_confirmed": metrics["paid_confirmed"],
+            "total_paid_ugx": metrics["total_paid_ugx"],
+            "not_paid": metrics["not_paid"],
+            "no_account": metrics["no_account"],
+            "reversal_or_failure_rate": metrics["reversal_or_failure_rate"],
             "small_count_threshold": m,
         }
 
@@ -1411,19 +1395,11 @@ def bridge_payment_stage(f: BridgeFilters = Depends(_bridge_filters), settings: 
     def _load():
         m = settings.min_cell_size
         pbms_progs = _get_all_pbms_programmes(settings)
-        sql, params = build_bridge_disbursement_stages_sql(f, pbms_progs)
+        sql, params = build_bridge_cash_rows_sql(f, pbms_progs)
         with _connect(settings.db_host, settings.bridge_port, settings.bridge_db, settings.ro_user, settings.ro_password) as conn:
             rows = _fetchall(conn, sql, params)
-        return {
-            "items": [
-                {
-                    "label": r["payment_stage"],
-                    **suppress_count(r["disbursement_count"], m),
-                    "total_amount": float(r["total_amount"] or 0),
-                }
-                for r in rows
-            ]
-        }
+        metrics = compute_cash_bridge_metrics(rows, min_cell_size=m)
+        return {"items": metrics["stages"]}
 
     return cache.get_or_set(key, _load)
 
@@ -1570,7 +1546,7 @@ def bridge_spar_details(f: BridgeFilters = Depends(_bridge_filters), settings: S
     def _load():
         m = settings.min_cell_size
         pbms_progs = _get_all_pbms_programmes(settings)
-        where, params = build_bridge_disb_where(f, pbms_progs)
+        sql, params = build_bridge_cash_rows_sql(f, pbms_progs)
 
         with _connect(settings.db_host, settings.spar_port, settings.spar_db, settings.ro_user, settings.ro_password) as conn:
             spar_rows = _fetchall(
@@ -1579,33 +1555,13 @@ def bridge_spar_details(f: BridgeFilters = Depends(_bridge_filters), settings: S
                 SELECT id_value,
                        COALESCE(active, false) AS active,
                        COALESCE(NULLIF(SPLIT_PART(fa_value, ':', 1), ''), 'other') AS address_type,
-                       created_at::date::text AS day
+                       (created_at AT TIME ZONE 'UTC' AT TIME ZONE 'Asia/Kolkata')::date::text AS day
                 FROM id_fa_mappings
                 """,
             )
 
         with _connect(settings.db_host, settings.bridge_port, settings.bridge_db, settings.ro_user, settings.ro_password) as conn:
-            bridge_rows = _fetchall(
-                conn,
-                f"""
-                SELECT d.beneficiary_id AS rid,
-                       CASE
-                         WHEN fa.id IS NULL THEN 'PENDING'
-                         WHEN COALESCE(fa.bank_account_number, '') <> ''
-                           OR COALESCE(fa.mobile_number, '') <> ''
-                           OR COALESCE(fa.mapper_resolved_fa, '') <> '' THEN 'RESOLVED'
-                         ELSE 'FAILED'
-                       END AS res_status,
-                       (bc.sponsor_bank_dispatch_status = 'PROCESSED' OR r.disbursement_id IS NOT NULL) AS is_shipped_or_reconciled
-                FROM disbursements d
-                JOIN disbursement_envelopes e ON e.id = d.disbursement_envelope_id
-                LEFT JOIN disbursement_batch_control bc ON bc.id = d.disbursement_batch_control_id
-                LEFT JOIN disbursement_resolution_financial_address fa ON fa.disbursement_id = d.id
-                LEFT JOIN disbursement_recons r ON r.disbursement_id = d.id
-                WHERE {where}
-                """,
-                params,
-            )
+            bridge_rows = _fetchall(conn, sql, params)
 
         type_labels = {
             "account_number": "Bank account",
@@ -1616,21 +1572,7 @@ def bridge_spar_details(f: BridgeFilters = Depends(_bridge_filters), settings: S
 
         spar_active_ids = {r["id_value"] for r in spar_rows if r.get("active") and r.get("id_value")}
         active_total = sum(1 for r in spar_rows if r.get("active"))
-
-        bridge_ids = {r["rid"] for r in bridge_rows if r.get("rid")}
-        mapped_ids = bridge_ids & spar_active_ids
-        total_disb = len(bridge_rows)
-        fa_resolved_disb = sum(1 for r in bridge_rows if r.get("res_status") == "RESOLVED")
-        failed_res_disb = sum(1 for r in bridge_rows if r.get("res_status") == "FAILED")
-        pending_res_disb = sum(1 for r in bridge_rows if r.get("res_status") == "PENDING")
-        # Resolution success = resolved in disbursement_resolution_financial_address OR already shipped/reconciled
-        resolved_disb = sum(
-            1 for r in bridge_rows if r.get("res_status") == "RESOLVED" or bool(r.get("is_shipped_or_reconciled"))
-        )
-        shipped_pending_fa = sum(
-            1 for r in bridge_rows if r.get("res_status") == "PENDING" and bool(r.get("is_shipped_or_reconciled"))
-        )
-        unresolved_disb = max(0, total_disb - resolved_disb)
+        metrics = compute_cash_bridge_metrics(bridge_rows, spar_active_ids=spar_active_ids, min_cell_size=m)
 
         type_status_agg: Dict[tuple, int] = {}
         date_agg: Dict[str, int] = {}
@@ -1642,22 +1584,15 @@ def bridge_spar_details(f: BridgeFilters = Depends(_bridge_filters), settings: S
             if r.get("day"):
                 date_agg[r["day"]] = date_agg.get(r["day"], 0) + 1
 
-        cov_pct = round(100.0 * len(mapped_ids) / len(bridge_ids), 1) if bridge_ids else 0.0
-        res_pct = round(100.0 * resolved_disb / total_disb, 1) if total_disb else 0.0
-
         return {
             "active_mappings": suppress_count(active_total, m),
-            "entitled_beneficiaries": suppress_count(len(bridge_ids), m),
-            "mapped_beneficiaries": suppress_count(len(mapped_ids), m),
-            "mapping_coverage_pct": {"value": cov_pct, "suppressed": False},
-            "total_disbursements": suppress_count(total_disb, m),
-            "resolved_disbursements": suppress_count(resolved_disb, m),
-            "fa_resolved_disbursements": suppress_count(fa_resolved_disb, m),
-            "shipped_pending_fa_disbursements": suppress_count(shipped_pending_fa, m),
-            "failed_resolution_disbursements": suppress_count(failed_res_disb, m),
-            "pending_resolution_disbursements": suppress_count(pending_res_disb, m),
-            "unresolved_disbursements": suppress_count(unresolved_disb, m),
-            "resolution_success_pct": {"value": res_pct, "suppressed": False},
+            "entitled_beneficiaries": metrics["entitled_beneficiaries"],
+            "mapped_beneficiaries": metrics["mapped_beneficiaries"],
+            "mapping_coverage_pct": metrics["mapping_coverage_pct"],
+            "total_disbursements": metrics["entitled"],
+            "resolved_disbursements": metrics["with_account"],
+            "unresolved_disbursements": metrics["no_account"],
+            "resolution_success_pct": metrics["resolution_success_pct"],
             "by_type_status": [
                 {"address_type": t, "status": s, **suppress_count(cnt, m)}
                 for (t, s), cnt in sorted(type_status_agg.items(), key=lambda x: (-x[1], x[0][0], x[0][1]))
@@ -1690,7 +1625,11 @@ def bridge_by_region(f: BridgeFilters = Depends(_bridge_filters), settings: Sett
             disb_rows = _fetchall(
                 conn,
                 f"""
-                SELECT d.beneficiary_id AS rid, COUNT(*) AS cnt, COALESCE(SUM(d.disbursement_quantity), 0)::float AS amt
+                SELECT
+                  d.beneficiary_id AS rid,
+                  COUNT(*) FILTER (WHERE COALESCE(d.disbursement_quantity, 0) > 0 AND r.disbursement_id IS NOT NULL AND COALESCE(r.reversal_found, false) = false) AS paid_cnt,
+                  COALESCE(SUM(d.disbursement_quantity) FILTER (WHERE COALESCE(d.disbursement_quantity, 0) > 0 AND r.disbursement_id IS NOT NULL AND COALESCE(r.reversal_found, false) = false), 0)::float AS paid_amt,
+                  COUNT(*) FILTER (WHERE COALESCE(d.disbursement_quantity, 0) > 0 AND (r.disbursement_id IS NULL OR COALESCE(r.reversal_found, false) = true)) AS unpaid_cnt
                 FROM disbursements d
                 JOIN disbursement_envelopes e ON e.id = d.disbursement_envelope_id
                 LEFT JOIN disbursement_batch_control bc ON bc.id = d.disbursement_batch_control_id
@@ -1703,22 +1642,28 @@ def bridge_by_region(f: BridgeFilters = Depends(_bridge_filters), settings: Sett
             )
         agg: Dict[tuple, Dict[str, Any]] = {}
         for row in disb_rows:
+            paid_cnt = int(row.get("paid_cnt") or 0)
+            unpaid_cnt = int(row.get("unpaid_cnt") or 0)
+            if paid_cnt == 0 and unpaid_cnt == 0:
+                continue
             reg = reg_map.get(row.get("rid"), {})
             region = (reg.get("current_region") or "").strip().upper() or "NOT_RECORDED"
             settlement = (reg.get("current_settlement") or "").strip() or "NOT_RECORDED"
             k_tup = (region, settlement)
-            cur_v = agg.setdefault(k_tup, {"region": region, "settlement": settlement, "cnt": 0, "amt": 0.0})
-            cur_v["cnt"] += int(row["cnt"] or 0)
-            cur_v["amt"] += float(row["amt"] or 0.0)
+            cur_v = agg.setdefault(k_tup, {"region": region, "settlement": settlement, "paid_cnt": 0, "unpaid_cnt": 0, "amt": 0.0})
+            cur_v["paid_cnt"] += paid_cnt
+            cur_v["unpaid_cnt"] += unpaid_cnt
+            cur_v["amt"] += float(row.get("paid_amt") or 0.0)
 
         items = [
             {
                 "region": v["region"],
                 "settlement": v["settlement"],
                 "amount_ugx": v["amt"],
-                **suppress_count(v["cnt"], m),
+                "unpaid": suppress_count(v["unpaid_cnt"], m),
+                **suppress_count(v["paid_cnt"], m),
             }
-            for v in sorted(agg.values(), key=lambda x: (-x["cnt"], -x["amt"], x["settlement"]))
+            for v in sorted(agg.values(), key=lambda x: (-x["paid_cnt"], -x["unpaid_cnt"], -x["amt"], x["settlement"]))
         ]
         return {"items": items}
 

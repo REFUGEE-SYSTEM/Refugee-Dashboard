@@ -1,0 +1,197 @@
+"""Unit and consistency tests for Stage 1 unified Bridge cash definitions."""
+
+import unittest
+
+from app.bridge_metrics import (
+    classify_cash_entitled_row,
+    compute_cash_bridge_metrics,
+    has_registered_account,
+    is_entitled_row,
+)
+from app.queries import build_ledger_layers_payload
+
+
+class TestBridgeMetrics(unittest.TestCase):
+    def test_zero_amount_rows_excluded_from_entitled_sent_paid(self):
+        rows = [
+            {
+                "beneficiary_id": f"z{i}",
+                "disbursement_quantity": 0.0,
+                "sponsor_bank_dispatch_status": "PROCESSED",
+                "bank_account_number": "1234" if i == 0 else "",
+                "has_recon": i < 2,
+                "reversal_found": False,
+            }
+            for i in range(5)
+        ]
+        for r in rows:
+            self.assertFalse(is_entitled_row(r))
+            self.assertEqual(classify_cash_entitled_row(r), "NOT_ENTITLED")
+
+        m = compute_cash_bridge_metrics(rows, spar_active_ids={"z0", "z1"})
+        self.assertEqual(m["on_list"]["value"], 5)
+        self.assertEqual(m["entitled"]["value"], 0)
+        self.assertEqual(m["with_account"]["value"], 0)
+        self.assertEqual(m["payments_sent"]["value"], 0)
+        self.assertEqual(m["paid_confirmed"]["value"], 0)
+        self.assertEqual(m["total_paid_ugx"]["value"], 0.0)
+        self.assertEqual(m["not_paid"]["value"], 0)
+        self.assertEqual(m["resolution_success_pct"]["value"], 0.0)
+        self.assertEqual(m["mapped_beneficiaries"]["value"], 0)
+
+    def test_no_account_entitled_row(self):
+        row = {
+            "beneficiary_id": "e1",
+            "disbursement_quantity": 1000.0,
+            "sponsor_bank_dispatch_status": "PROCESSED",
+            "bank_account_number": "",
+            "mobile_number": "",
+            "mapper_resolved_fa": "",
+            "has_recon": False,
+            "reversal_found": False,
+        }
+        self.assertFalse(has_registered_account(row))
+        self.assertEqual(classify_cash_entitled_row(row), "NO_ACCOUNT")
+        m = compute_cash_bridge_metrics([row])
+        self.assertEqual(m["entitled"]["value"], 1)
+        self.assertEqual(m["payments_sent"]["value"], 0)
+        self.assertEqual(m["paid_confirmed"]["value"], 0)
+        self.assertEqual(m["not_paid"]["value"], 1)
+        self.assertEqual(m["no_account"]["value"], 1)
+
+    def test_sent_waiting_row(self):
+        row = {
+            "beneficiary_id": "e2",
+            "disbursement_quantity": 1000.0,
+            "sponsor_bank_dispatch_status": "PROCESSED",
+            "bank_account_number": "ACC-2",
+            "has_recon": False,
+            "reversal_found": False,
+        }
+        self.assertEqual(classify_cash_entitled_row(row), "SENT_WAITING")
+        m = compute_cash_bridge_metrics([row])
+        self.assertEqual(m["with_account"]["value"], 1)
+        self.assertEqual(m["payments_sent"]["value"], 1)
+        self.assertEqual(m["paid_confirmed"]["value"], 0)
+        self.assertEqual(m["not_paid"]["value"], 1)
+        self.assertEqual(m["total_paid_ugx"]["value"], 0.0)
+
+    def test_matched_paid_confirmed(self):
+        row = {
+            "beneficiary_id": "e3",
+            "disbursement_quantity": 1000.0,
+            "sponsor_bank_dispatch_status": "PROCESSED",
+            "bank_account_number": "ACC-3",
+            "has_recon": True,
+            "reversal_found": False,
+        }
+        self.assertEqual(classify_cash_entitled_row(row), "PAID_CONFIRMED")
+        m = compute_cash_bridge_metrics([row], spar_active_ids={"e3"})
+        self.assertEqual(m["paid_confirmed"]["value"], 1)
+        self.assertEqual(m["total_paid_ugx"]["value"], 1000.0)
+        self.assertEqual(m["not_paid"]["value"], 0)
+        self.assertEqual(m["resolution_success_pct"]["value"], 100.0)
+        self.assertEqual(m["mapped_beneficiaries"]["value"], 1)
+
+    def test_reversed_and_cancelled_rows(self):
+        rev = {
+            "beneficiary_id": "e4",
+            "disbursement_quantity": 1000.0,
+            "sponsor_bank_dispatch_status": "PROCESSED",
+            "bank_account_number": "ACC-4",
+            "has_recon": True,
+            "reversal_found": True,
+        }
+        canc = {
+            "beneficiary_id": "e5",
+            "disbursement_quantity": 1000.0,
+            "cancellation_status": "CANCELLED",
+            "bank_account_number": "ACC-5",
+            "has_recon": False,
+            "reversal_found": False,
+        }
+        self.assertEqual(classify_cash_entitled_row(rev), "REVERSED_OR_FAILED")
+        self.assertEqual(classify_cash_entitled_row(canc), "REVERSED_OR_FAILED")
+        m = compute_cash_bridge_metrics([rev, canc])
+        self.assertEqual(m["paid_confirmed"]["value"], 0)
+        self.assertEqual(m["reversed_or_failed"]["value"], 2)
+        self.assertEqual(m["reversal_or_failure_rate"]["value"], 100.0)
+        self.assertEqual(m["not_paid"]["value"], 2)
+
+    def test_consistency_tiles_legend_ledger_daily(self):
+        rows = []
+        daily_paid = {}
+        env_rows = []
+        log_rows = []
+        spar_ids = {f"p{i}" for i in range(11)}
+
+        for cyc in range(1, 5):
+            day = "2026-12-04" if cyc == 1 else "2026-12-07"
+            blk = f"BLK-{cyc}"
+            env_rows.append({"envelope_id": f"env-{cyc}", "block_ref": blk})
+            # 11 entitled & paid (1,000 UGX each)
+            for i in range(11):
+                rows.append(
+                    {
+                        "beneficiary_id": f"p{i}",
+                        "disbursement_quantity": 1000.0,
+                        "sponsor_bank_dispatch_status": "PROCESSED",
+                        "bank_account_number": f"ACC-{i}",
+                        "has_recon": True,
+                        "reversal_found": False,
+                    }
+                )
+                daily_paid[day] = daily_paid.get(day, 0.0) + 1000.0
+                cref = f"CUST-{cyc}-{i}"
+                log_rows.append({"blk": blk, "cust_ref": cref, "dc": "DEBIT", "amt": 1000.0, "day_ts": day, "hour_ts": f"{day} 11:00"})
+                log_rows.append({"blk": "", "cust_ref": cref, "dc": "CREDIT", "amt": 1000.0, "day_ts": day, "hour_ts": f"{day} 11:00"})
+            # 11 entitled without account
+            for i in range(11, 22):
+                rows.append(
+                    {
+                        "beneficiary_id": f"p{i}",
+                        "disbursement_quantity": 1000.0,
+                        "sponsor_bank_dispatch_status": "PROCESSED",
+                        "bank_account_number": "",
+                        "has_recon": False,
+                        "reversal_found": False,
+                    }
+                )
+            # 51 zero-amount rows
+            for i in range(22, 73):
+                rows.append(
+                    {
+                        "beneficiary_id": f"p{i}",
+                        "disbursement_quantity": 0.0,
+                        "sponsor_bank_dispatch_status": "PROCESSED",
+                        "bank_account_number": "",
+                        "has_recon": i < 31,
+                        "reversal_found": False,
+                    }
+                )
+
+        m = compute_cash_bridge_metrics(rows, spar_active_ids=spar_ids)
+        ledger = build_ledger_layers_payload(env_rows, log_rows)
+
+        self.assertEqual(m["on_list"]["value"], 292)
+        self.assertEqual(m["entitled"]["value"], 88)
+        self.assertEqual(m["with_account"]["value"], 44)
+        self.assertEqual(m["payments_sent"]["value"], 44)
+        self.assertEqual(m["paid_confirmed"]["value"], 44)
+        self.assertEqual(m["total_paid_ugx"]["value"], 44000.0)
+        self.assertEqual(m["not_paid"]["value"], 44)
+        self.assertEqual(m["resolution_success_pct"]["value"], 50.0)
+        self.assertEqual(m["mapped_beneficiaries"]["value"], 11)
+        self.assertEqual(m["entitled_beneficiaries"]["value"], 22)
+
+        # Payment status legend sums to entitled
+        legend_sum = sum(s["value"] for s in m["stages"])
+        self.assertEqual(legend_sum, m["entitled"]["value"])
+
+        # Total paid == Bank Ledger == Daily chart sum
+        self.assertEqual(m["total_paid_ugx"]["value"], ledger["totals"]["debit_ugx"])
+        self.assertEqual(m["total_paid_ugx"]["value"], sum(daily_paid.values()))
+
+
+if __name__ == "__main__":
+    unittest.main()

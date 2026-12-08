@@ -286,14 +286,14 @@ class TestUiHeaderLogo(unittest.TestCase):
             br_jsx = f.read()
         for removed in ("html2canvas", "Export CSV", "Screenshot", "handleBack", "Payment Funnel", "Time to pay", "/api/bridge/charts/funnel", "/api/bridge/charts/time-to-pay", "/api/bridge/charts/bank-ledger", "ov-kpi-note", 'type: "treemap"', 'type: "pictorialBar"', "BridgeLedgerLayersCard", "ov-seg-ctrl"):
             self.assertNotIn(removed, br_jsx)
-        for marker in ('coordinateSystem: "polar"', 'type: "line"', 'type: "sunburst"', "BridgeLedgerHumpsCard", 'type: "scatter"', 'type: "gauge"', "infoTooltip", "Total Cash disbursed (UGX)", "UGX · PBMS programme cycles (cash-only, test excluded)"):
+        for marker in ('coordinateSystem: "polar"', 'type: "line"', 'type: "sunburst"', "BridgeLedgerHumpsCard", 'type: "scatter"', 'type: "gauge"', "infoTooltip", "Total paid (UGX)", "People on the list", "Entitled people", "Paid and confirmed by bank"):
             self.assertIn(marker, br_jsx)
         for ptitle in (
             "Payment status",
             "Disbursed per Day (UGX)",
             "Amount by programme & cycle",
             "Bank Ledger (Debits vs Credits)",
-            "Payments by region & settlement",
+            "Paid people by region & settlement",
             "SPAR mapped details",
         ):
             self.assertIn(ptitle, br_jsx)
@@ -313,13 +313,13 @@ class TestUiHeaderLogo(unittest.TestCase):
         self.assertEqual(len(non_map), len(set(non_map)), f"Duplicate chartType across dashboards: {non_map}")
         self.assertEqual(ct_matches.count("map"), 2)
 
-        self.assertIn("Resolved in FA table OR already shipped/reconciled", br_jsx)
-        self.assertIn("shipped_pending_fa_disbursements", br_jsx)
+        self.assertIn("Entitled people whose bank account was found", br_jsx)
+        self.assertIn("ledgerAgreementNote", br_jsx)
 
         with open(os.path.join(ROOT, "api", "app", "main.py"), encoding="utf-8") as f:
             main_py = f.read()
-        self.assertIn("is_shipped_or_reconciled", main_py)
-        self.assertIn("shipped_pending_fa_disbursements", main_py)
+        self.assertIn("compute_cash_bridge_metrics", main_py)
+        self.assertIn("build_bridge_cash_rows_sql", main_py)
 
         with open(os.path.join(ROOT, "docker-compose.yml"), encoding="utf-8") as f:
             dc_yml = f.read()

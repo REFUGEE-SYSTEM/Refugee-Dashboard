@@ -91,105 +91,105 @@ export default function BridgeDashboard() {
   const regionItems = data.byRegion?.items || [];
   const spar = data.spar || {};
 
-  const successRate = Number(k.success_rate?.value ?? 0);
   const revRate = Number(k.reversal_or_failure_rate?.value ?? 0);
+  const entitledTot = Number(k.entitled?.value ?? 0);
+  const totalPaidUgx = Number(k.total_paid_ugx?.value ?? 0);
+  const paidSharePct = entitledTot > 0 ? Math.round((1000 * Number(k.paid_confirmed?.value ?? 0)) / entitledTot) / 10 : 0;
 
-  // H5: Six KPI cards preserved from v7
   const kpiCards = useMemo(
     () => [
       {
         tone: "sand",
-        label: "Declared disbursements",
-        value: fmtCell(k.declared_disbursements),
-        sub: "Cash-only envelopes",
-        title: "Total disbursements declared in cash envelopes (commodity envelopes excluded).",
+        label: "People on the list",
+        value: fmtCell(k.on_list),
+        sub: "All people in cash cycles",
+        title: "All people included on PBMS cash disbursement lists (test cycles excluded).",
         infoTooltip:
-          "Showing PBMS programme cycles; test envelopes excluded. Cash-only: commodity envelopes are excluded here; in-kind is on the Beneficiaries dashboard.",
-        small: isSmallGroup(k.declared_disbursements),
+          "Counts everyone on the cycle list, including people with 0 UGX or no registered bank account.",
+        small: isSmallGroup(k.on_list),
       },
       {
-        tone: "amber",
-        label: "Pending payments",
-        value: fmtCell(k.pending_payments),
-        sub: "Awaiting reconciliation",
-        title: "Declared cash disbursements not yet reconciled or reversed.",
-        small: isSmallGroup(k.pending_payments),
+        tone: "indigo",
+        label: "Entitled people",
+        value: fmtCell(k.entitled),
+        sub: "Amount above 0 UGX",
+        title: "People with an entitlement amount above 0 UGX.",
+        small: isSmallGroup(k.entitled),
+      },
+      {
+        tone: "sky",
+        label: "Payments sent",
+        value: fmtCell(k.payments_sent),
+        sub: "Dispatched to bank",
+        title: "Entitled people with a registered bank account whose payment was sent to the bank.",
+        small: isSmallGroup(k.payments_sent),
       },
       {
         tone: "emerald",
-        label: "Reconciled",
-        value: fmtCell(k.reconciled),
-        sub: "Zero-amount reconciled too",
-        title: "Reconciled can exceed shipped because zero-amount disbursements are reconciled without being shipped.",
-        small: isSmallGroup(k.reconciled),
-      },
-      {
-        tone: "violet",
-        label: "Success rate",
-        value: `${successRate}%`,
-        sub: "Reconciled / declared",
-        ringPct: successRate,
+        label: "Paid and confirmed by bank",
+        value: fmtCell(k.paid_confirmed),
+        sub: `${paidSharePct}% of entitled`,
+        ringPct: paidSharePct,
         ringColor: SEMANTIC_COLORS.reconciled,
-        title: "Percentage of declared disbursements that are reconciled.",
+        title: "Entitled people whose payment was matched on the bank statement (not reversed).",
+        small: isSmallGroup(k.paid_confirmed),
       },
       {
         tone: "olive",
-        label: "Total Cash disbursed (UGX)",
-        value: fmtUgx(k.total_disbursed_ugx?.value),
-        sub: "Declared cash total",
-        title: "Total Cash disbursed (UGX) declared in cash envelopes.",
+        label: "Total paid (UGX)",
+        value: fmtUgx(totalPaidUgx),
+        sub: "Confirmed on statement",
+        title: "Total UGX paid and confirmed on the bank statement.",
+      },
+      {
+        tone: "amber",
+        label: "Not paid",
+        value: fmtCell(k.not_paid),
+        sub: `${fmtCell(k.no_account)} no registered bank account`,
+        title: "Entitled people who have not been paid.",
+        small: isSmallGroup(k.not_paid),
       },
       {
         tone: "rose",
-        label: "Reversal / failure rate",
+        label: "Reversed or failed rate",
         value: `${revRate}%`,
-        sub: "Reversed or cancelled",
+        sub: "Of entitled people",
         ringPct: revRate,
         ringColor: SEMANTIC_COLORS.reversed,
-        title: "Percentage of declared disbursements that were reversed or cancelled.",
+        title: "Percentage of entitled people whose payment was reversed or cancelled.",
       },
     ],
-    [k, successRate, revRate]
+    [k, paidSharePct, totalPaidUgx, revRate]
   );
 
-  // 1. Payment status (concentric radial rings — polar bar, mutually exclusive summing to Declared)
-  const declaredTot = Number(k.declared_disbursements?.value ?? 0);
+  // 1. Payment status (concentric radial rings — mutually exclusive summing to Entitled people)
   const payHues = PANEL_HUES.payments;
 
   const paymentStatusRows = useMemo(() => {
-    const byCode = {};
-    for (const s of stageItems) {
-      const code = s.label || s.payment_stage;
-      if (!byCode[code]) byCode[code] = { count: 0, amount: 0 };
-      byCode[code].count += Number(s.value ?? 0);
-      byCode[code].amount += Number(s.total_amount ?? 0);
-    }
-    const rec = byCode.RECONCILED || { count: 0, amount: 0 };
-    const sent = byCode.SENT_TO_BANK || { count: 0, amount: 0 };
-    const pend = {
-      count: (byCode.FA_RESOLVED?.count || 0) + (byCode.UNRESOLVED_OR_PENDING?.count || 0),
-      amount: (byCode.FA_RESOLVED?.amount || 0) + (byCode.UNRESOLVED_OR_PENDING?.amount || 0),
+    const colorMap = {
+      paid_confirmed: payHues.paymentStatus.reconciled,
+      sent_waiting: payHues.paymentStatus.sentToBank,
+      ready_to_send: payHues.paymentStatus.pending,
+      no_account: "#D97706",
+      reversed_or_failed: payHues.paymentStatus.reversed,
     };
-    const rev = {
-      count: (byCode.REVERSED?.count || 0) + (byCode.CANCELLED?.count || 0),
-      amount: (byCode.REVERSED?.amount || 0) + (byCode.CANCELLED?.amount || 0),
-    };
-    return [
-      { key: "reconciled", label: "Reconciled", value: rec.count, amount: rec.amount, color: payHues.paymentStatus.reconciled },
-      { key: "sent", label: "Sent to bank (awaiting reconciliation)", value: sent.count, amount: sent.amount, color: payHues.paymentStatus.sentToBank },
-      { key: "pending", label: "Pending (not yet sent)", value: pend.count, amount: pend.amount, color: payHues.paymentStatus.pending },
-      { key: "reversed", label: "Reversed / failed", value: rev.count, amount: rev.amount, color: payHues.paymentStatus.reversed },
-    ];
+    return stageItems.map((s) => ({
+      key: s.key || s.label,
+      label: s.label,
+      value: Number(s.value ?? 0),
+      amount: Number(s.total_amount ?? 0),
+      color: colorMap[s.key] || payHues.paymentStatus.pending,
+    }));
   }, [stageItems, payHues]);
 
-  const radialMax = Math.max(1, declaredTot, ...paymentStatusRows.map((r) => r.value));
+  const radialMax = Math.max(1, entitledTot, ...paymentStatusRows.map((r) => r.value));
 
   const stageRadialOption = useMemo(
     () => ({
       color: paymentStatusRows.map((r) => r.color),
       tooltip: {
         trigger: "item",
-        formatter: (p) => `<b>${p.name}</b>: <b>${p.value}</b> of ${declaredTot} declared`,
+        formatter: (p) => `<b>${p.name}</b>: <b>${p.value}</b> of ${entitledTot} entitled`,
       },
       polar: { radius: ["26%", "88%"] },
       angleAxis: { max: radialMax, startAngle: 90, show: false },
@@ -216,7 +216,7 @@ export default function BridgeDashboard() {
         },
       ],
     }),
-    [declaredTot, paymentStatusRows, radialMax]
+    [entitledTot, paymentStatusRows, radialMax]
   );
 
   // 2. Disbursed per Day (UGX) — smooth gradient area wave (Cobalt Blue family)
@@ -384,11 +384,11 @@ export default function BridgeDashboard() {
         formatter: (p) => {
           const it = topSettlements[p.dataIndex];
           if (!it) return "";
-          return `<b>${formatCodeLabel(it.settlement)}</b> (${formatCodeLabel(it.region)})<br/>Disbursements: <b>${fmtCell(it)}</b><br/>Amount: <b>${fmtUgx(it.amount_ugx)} UGX</b>`;
+          return `<b>${formatCodeLabel(it.settlement)}</b> (${formatCodeLabel(it.region)})<br/>Paid people: <b>${fmtCell(it)}</b><br/>Not paid (entitled): <b>${fmtCell(it.unpaid)}</b><br/>Paid amount: <b>${fmtUgx(it.amount_ugx)} UGX</b>`;
         },
       },
-      grid: { left: 98, right: 34, top: 8, bottom: 8 },
-      xAxis: { type: "value", max: Math.ceil(maxC * 1.12), show: false },
+      grid: { left: 98, right: 86, top: 8, bottom: 8 },
+      xAxis: { type: "value", max: Math.ceil(maxC * 1.15), show: false },
       yAxis: {
         type: "category",
         inverse: true,
@@ -412,7 +412,19 @@ export default function BridgeDashboard() {
           type: "scatter",
           symbolSize: 13,
           itemStyle: { color: "#ffffff", borderColor: payHues.byRegion.accent, borderWidth: 3 },
-          label: { show: true, position: "right", distance: 6, fontSize: 10.5, fontWeight: 700, color: PRIMARY_INK },
+          label: {
+            show: true,
+            position: "right",
+            distance: 6,
+            fontSize: 10,
+            fontWeight: 700,
+            color: PRIMARY_INK,
+            formatter: (p) => {
+              const it = topSettlements[p.dataIndex];
+              if (!it) return `${p.value}`;
+              return `${fmtCell(it)} paid · ${fmtCell(it.unpaid)} unpaid`;
+            },
+          },
           data: topSettlements.map((r) => r.value ?? 0),
         },
       ],
@@ -465,19 +477,27 @@ export default function BridgeDashboard() {
         "Resolution success",
         resSucPct,
         payHues.sparDetails.resolution,
-        "Resolved in FA table OR already shipped/reconciled"
+        "Share of entitled people whose bank account was found"
       ),
     [resSucPct, payHues]
   );
+
+  const ledgerAgreementNote = useMemo(() => {
+    const diff = Math.abs(ledgerDebTot - totalPaidUgx);
+    if (diff < 1) {
+      return `Matches Total paid (${fmtUgx(totalPaidUgx)} UGX across ${fmtCell(ledgerDebTx)} payments)`;
+    }
+    return `Differs from Total paid by ${fmtUgx(diff)} UGX due to timing or unconfirmed bank logs`;
+  }, [ledgerDebTot, totalPaidUgx, ledgerDebTx]);
 
   const expandedModalConfig = useMemo(() => {
     if (!expandedPanel) return null;
     const map = {
       stage: {
         title: "Payment status",
-        subtitle: `Mutually exclusive status (sum = ${declaredTot}) vs cumulative shipped (${fmtCell(k.shipped_to_bank)})`,
+        subtitle: `Entitled people breakdown (total = ${entitledTot})`,
         option: stageRadialOption,
-        columns: ["Payment Status", "Disbursements", "Amount (UGX)"],
+        columns: ["Payment Status", "People", "Amount (UGX)"],
         rows: paymentStatusRows.map((s) => [s.label, s.value, fmtUgx(s.amount)]),
       },
       daily: {
@@ -525,29 +545,26 @@ export default function BridgeDashboard() {
         ],
       },
       byRegion: {
-        title: "Payments by region & settlement",
+        title: "Paid people by region & settlement",
         option: regionOption,
-        columns: ["Region", "Settlement", "Disbursements", "Amount (UGX)"],
-        rows: regionItems.map((r) => [formatCodeLabel(r.region), formatCodeLabel(r.settlement), fmtCell(r), fmtUgx(r.amount_ugx)]),
+        columns: ["Region", "Settlement", "Paid people", "Not paid (entitled)", "Paid amount (UGX)"],
+        rows: regionItems.map((r) => [formatCodeLabel(r.region), formatCodeLabel(r.settlement), fmtCell(r), fmtCell(r.unpaid), fmtUgx(r.amount_ugx)]),
       },
       spar: {
         title: "SPAR mapped details",
-        subtitle: "Aggregated ID-to-financial-address mappings and Bridge resolution (no account IDs or addresses)",
+        subtitle: "Entitled people only (no account IDs or addresses)",
         option: sparCovOption,
         columns: ["Address Type", "Status / Date", "Count"],
         rows: [
           ...(spar.by_type_status || []).map((r) => [r.address_type, r.status, fmtCell(r)]),
           ...(spar.by_date || []).map((d) => ["Created on", d.day, fmtCell(d)]),
-          ["Resolution success (FA resolved OR shipped/reconciled)", "Effective resolved", `${fmtCell(spar.resolved_disbursements)} / ${fmtCell(spar.total_disbursements)} (${resSucPct}%)`],
-          ["Raw FA table (disbursement_resolution_financial_address)", "Resolved FA row", fmtCell(spar.fa_resolved_disbursements)],
-          ["Raw FA table (disbursement_resolution_financial_address)", "Pending FA row (already sent to bank)", fmtCell(spar.shipped_pending_fa_disbursements)],
-          ["Raw FA table (disbursement_resolution_financial_address)", "Failed resolution", fmtCell(spar.failed_resolution_disbursements)],
-          ["Raw FA table (disbursement_resolution_financial_address)", "Pending resolution (total raw)", fmtCell(spar.pending_resolution_disbursements)],
+          ["Resolution success (entitled people with bank account)", "Resolved", `${fmtCell(spar.resolved_disbursements)} / ${fmtCell(spar.total_disbursements)} (${resSucPct}%)`],
+          ["Entitled people without bank account", "Not paid (no account)", fmtCell(spar.unresolved_disbursements)],
         ],
       },
     };
     return map[expandedPanel] || null;
-  }, [expandedPanel, declaredTot, k.shipped_to_bank, stageRadialOption, paymentStatusRows, dailyOption, dailyItems, sunburstOption, progCycleItems, ledgerData, ledgerDebTot, ledgerCredTot, ledgerDebTx, ledgerCredTx, ledgerDiff, ledgerBalance, loading, regionOption, regionItems, sparCovOption, spar]);
+  }, [expandedPanel, entitledTot, stageRadialOption, paymentStatusRows, dailyOption, dailyItems, sunburstOption, progCycleItems, ledgerData, ledgerDebTot, ledgerCredTot, ledgerDebTx, ledgerCredTx, ledgerDiff, ledgerBalance, loading, regionOption, regionItems, sparCovOption, spar, resSucPct]);
 
   const config = DASHBOARD_CONFIGS.bridge;
 
@@ -577,13 +594,13 @@ export default function BridgeDashboard() {
           {/* 1. Payment status (concentric radial rings) */}
           <ChartPanel
             title="Payment status"
-            subtitle={`Cumulative shipped to bank: ${fmtCell(k.shipped_to_bank)}`}
+            subtitle={`Entitled people: ${entitledTot} (${fmtCell(k.payments_sent)} sent)`}
             onExpand={(e) => openPanel("stage", e)}
           >
             {loading ? (
               <div className="empty-state" role="status">Loading…</div>
-            ) : !declaredTot ? (
-              <div className="empty-state">No disbursements match filters.</div>
+            ) : !entitledTot ? (
+              <div className="empty-state">No entitled people match filters.</div>
             ) : (
               <div className="ov-legal-wrap">
                 <div className="ov-legal-gauge">
@@ -646,25 +663,31 @@ export default function BridgeDashboard() {
           {/* 4. Bank Ledger (Debits vs Credits dual overlapping humps) */}
           <ChartPanel
             title="Bank Ledger (Debits vs Credits)"
-            subtitle="UGX · PBMS programme cycles (cash-only, test excluded)"
+            subtitle={ledgerAgreementNote}
             onExpand={(e) => openPanel("ledger", e)}
           >
             <BridgeLedgerHumpsCard ledgerData={ledgerData} loading={loading} />
           </ChartPanel>
 
-          {/* 5. Payments by region & settlement (pill progress bars with value knobs) */}
-          <EChartCard
-            title="Payments by region & settlement"
-            loading={loading}
-            isEmpty={!topSettlements.length}
-            option={regionOption}
-            headerAction={<ExpandBtn title="Payments by region & settlement" onClick={(e) => openPanel("byRegion", e)} />}
-          />
+          {/* 5. Paid people by region & settlement (pill progress bars with value knobs) */}
+          <ChartPanel
+            title="Paid people by region & settlement"
+            subtitle="Counts paid people; unpaid entitled shown alongside"
+            onExpand={(e) => openPanel("byRegion", e)}
+          >
+            {loading ? (
+              <div className="empty-state" role="status">Loading…</div>
+            ) : !topSettlements.length ? (
+              <div className="empty-state">No region data matches filters.</div>
+            ) : (
+              <EChartCard title="" loading={false} isEmpty={false} option={regionOption} />
+            )}
+          </ChartPanel>
 
           {/* 6. SPAR mapped details (two semi-circle arc gauges + count chips) */}
           <ChartPanel
             title="SPAR mapped details"
-            subtitle="Active ID-to-address mappings & Bridge resolution"
+            subtitle="Entitled people with an active SPAR link and resolved bank account"
             onExpand={(e) => openPanel("spar", e)}
           >
             {loading ? (
@@ -676,21 +699,26 @@ export default function BridgeDashboard() {
                   <EChartCard title="" loading={false} isEmpty={false} option={sparResOption} />
                 </div>
                 <div className="ov-spar-chips">
-                  <span className="ov-pill">
+                  <span className="ov-pill" title="Total active ID-to-account links stored in SPAR across all programmes.">
                     <span className="ov-pill-dot" style={{ backgroundColor: payHues.sparDetails.chip }} />
                     <span>Active SPAR</span>
                     <strong>{fmtCell(spar.active_mappings)}</strong>
                   </span>
-                  <span className="ov-pill">
+                  <span className="ov-pill" title="Entitled people in these cycles who currently have an active link in SPAR.">
                     <span className="ov-pill-dot" style={{ backgroundColor: payHues.sparDetails.coverage }} />
                     <span>Mapped</span>
                     <strong>{fmtCell(spar.mapped_beneficiaries)} / {fmtCell(spar.entitled_beneficiaries)}</strong>
                   </span>
-                  <span className="ov-pill">
+                  <span className="ov-pill" title="Entitled people whose bank account was found for payment.">
                     <span className="ov-pill-dot" style={{ backgroundColor: payHues.sparDetails.resolution }} />
                     <span>Resolved</span>
                     <strong>{fmtCell(spar.resolved_disbursements)} / {fmtCell(spar.total_disbursements)}</strong>
                   </span>
+                </div>
+                <div className="ov-spar-notes" style={{ fontSize: "11px", color: "#475569", marginTop: "6px", lineHeight: 1.4 }}>
+                  <div>Active SPAR: Total active ID-to-account links stored in SPAR.</div>
+                  <div>Mapped: Entitled people in these cycles with an active SPAR link.</div>
+                  <div>Resolution success: Entitled people whose bank account was found.</div>
                 </div>
               </div>
             )}
