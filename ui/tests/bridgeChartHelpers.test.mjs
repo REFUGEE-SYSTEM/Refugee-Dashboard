@@ -1,9 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  buildAgencyDotPlotData,
+  ARROW_BAR_RAMP,
+  buildCycleCylinderData,
   buildKitBoxRows,
-  DOT_PLOT_COLORS,
+  buildPeopleWaffleData,
+  buildWarehouseArrowData,
   VIOLET_SHADES,
   VIEW_COLOUR_FAMILIES,
 } from "../src/utils/bridgeChartHelpers.js";
@@ -33,54 +35,74 @@ const SAMPLE_LINKS = [
   { source: "Warehouse: WH KAMPALA 001", target: "Agency: AG URCS UG 001", value: 12 },
 ];
 
-test("dot plot values match warehouse-agency data, never overlap, and sum to 98", () => {
-  const res = buildAgencyDotPlotData(SAMPLE_WH, SAMPLE_AG, SAMPLE_LINKS);
-  assert.deepEqual(res.whNames, ["WH NAKIVALE 001", "WH BIDIBIDI 001", "WH KAMPALA 001"]);
-  assert.deepEqual(res.whTotals, [37, 31, 30]);
-
-  const lookup = {};
-  let grandTotal = 0;
-  const xCoordsByWh = new Map();
-  for (const s of res.series) {
-    for (const pt of s.points) {
-      lookup[`${pt.warehouse}|${pt.agency}`] = pt.kits;
-      grandTotal += pt.kits;
-      const arr = xCoordsByWh.get(pt.warehouse) || [];
-      arr.push(pt.value[0]);
-      xCoordsByWh.set(pt.warehouse, arr);
-    }
-  }
-  assert.equal(grandTotal, 98);
-  assert.equal(lookup["WH NAKIVALE 001|AG OPM UG 001"], 10);
-  assert.equal(lookup["WH NAKIVALE 001|AG URCS UG 001"], 8);
-  assert.equal(lookup["WH NAKIVALE 001|AG WFP UG 001"], 19);
-  assert.equal(lookup["WH BIDIBIDI 001|AG UNHCR UG 001"], 11);
-  assert.equal(lookup["WH BIDIBIDI 001|AG OPM UG 001"], 14);
-  assert.equal(lookup["WH BIDIBIDI 001|AG URCS UG 001"], 4);
-  assert.equal(lookup["WH BIDIBIDI 001|AG WFP UG 001"], 2);
-  assert.equal(lookup["WH KAMPALA 001|AG UNHCR UG 001"], 18);
-  assert.equal(lookup["WH KAMPALA 001|AG URCS UG 001"], 12);
-
-  // Zero overlap within any warehouse
-  for (const [, xs] of xCoordsByWh) {
-    assert.equal(new Set(xs).size, xs.length);
-  }
+test("people waffle squares add up (44 + 44 + 204 = 292) at 1 square = 1 person", () => {
+  const w = buildPeopleWaffleData(292, 88, 44, 44);
+  assert.equal(w.peoplePerSquare, 1);
+  assert.equal(w.squares.length, 292);
+  const byGroup = Object.fromEntries(w.groups.map((g) => [g.key, g.count]));
+  assert.equal(byGroup.paid, 44);
+  assert.equal(byGroup.no_account, 44);
+  assert.equal(byGroup.not_entitled, 204);
+  assert.equal(byGroup.paid + byGroup.no_account + byGroup.not_entitled, 292);
+  // Rose/coral/slate palette only
+  assert.deepEqual(
+    w.groups.map((g) => g.color),
+    ["#BE123C", "#FB7185", "#CBD5E1"]
+  );
 });
 
-test("dot plot colour & shape map is stable when adding a 5th agency and avoids reserved hues", () => {
-  const r4 = buildAgencyDotPlotData(SAMPLE_WH, SAMPLE_AG, SAMPLE_LINKS);
-  const ag5 = [...SAMPLE_AG, { label: "AG UNICEF UG 001", kits: 5 }];
-  const r5 = buildAgencyDotPlotData(SAMPLE_WH, ag5, SAMPLE_LINKS);
+test("people waffle auto-scales for 5,000 people and marks partial squares", () => {
+  const w = buildPeopleWaffleData(5000, 1234, 615, 615);
+  assert.ok(w.peoplePerSquare >= 15);
+  assert.ok(w.squares.length <= 400);
+  const partials = w.squares.filter((s) => s.partial);
+  assert.ok(partials.length >= 1);
+  const empty = buildPeopleWaffleData(0, 0, 0, 0);
+  assert.equal(empty.squares.length, 0);
+});
 
-  for (let i = 0; i < 4; i++) {
-    assert.equal(r5.series[i].shape, r4.series[i].shape);
-    assert.equal(r5.series[i].color, r4.series[i].color);
+test("3D cylinders show 50% of 22,000 UGX and default to most recent 8 of 24 synthetic cycles", () => {
+  const base = [1, 2, 3, 4].map((n) => ({
+    programme: "Cash",
+    cycle_name: `Disbursement Cycle ${n}`,
+    paid_ugx: 11000,
+    unpaid_ugx: 11000,
+  }));
+  const c4 = buildCycleCylinderData(base);
+  assert.equal(c4.items.length, 4);
+  assert.equal(c4.defaultStart, 0);
+  for (const it of c4.items) {
+    assert.equal(it.paid + it.unpaid, 22000);
+    assert.equal(it.paidPct, 50);
   }
-  assert.notEqual(r5.series[4].shape, r5.series[0].shape);
 
-  // Reserved hues (blue #2563EB/#0284C7, violet #7C3AED/#6D28D9, magenta #BE185D/#EC4899, amber #D97706) must not appear
-  for (const c of DOT_PLOT_COLORS) {
-    assert.ok(!["#2563EB", "#0284C7", "#7C3AED", "#6D28D9", "#BE185D", "#EC4899", "#D97706"].includes(c));
+  const synth24 = Array.from({ length: 24 }, (_, idx) => ({
+    programme: idx % 2 === 0 ? "Cash" : "Emergency",
+    cycle_name: `Disbursement Cycle ${idx + 1}`,
+    paid_ugx: 11000,
+    unpaid_ugx: 11000,
+  }));
+  const c24 = buildCycleCylinderData(synth24);
+  assert.equal(c24.items.length, 24);
+  assert.equal(c24.multiProgramme, true);
+  assert.equal(c24.defaultStart, 16);
+  assert.equal(c24.visibleCount, 8);
+  assert.equal(c24.items[0].shortCycle, "Cycle 1");
+  assert.equal(c24.items[23].shortCycle, "Cycle 24");
+});
+
+test("arrow bars total 98 (37, 31, 30), match agency splits, and use green-to-teal ramp", () => {
+  const res = buildWarehouseArrowData(SAMPLE_WH, SAMPLE_LINKS);
+  assert.equal(res.grandTotal, 98);
+  assert.deepEqual(
+    res.items.map((i) => i.kits),
+    [37, 31, 30]
+  );
+  assert.equal(res.items[0].agencySummary, "WFP 19 · OPM 10 · URCS 8");
+  assert.equal(res.items[1].agencySummary, "OPM 14 · UNHCR 11 · URCS 4 · WFP 2");
+  assert.equal(res.items[2].agencySummary, "UNHCR 18 · URCS 12");
+  for (const r of ARROW_BAR_RAMP) {
+    assert.ok(!["#2563EB", "#7C3AED", "#BE185D", "#D97706"].includes(r.top));
   }
 });
 

@@ -3,7 +3,8 @@ import { DASHBOARD_CONFIGS } from "../config/dashboards.js";
 import { formatCodeLabel } from "../config/labels.js";
 import { AXIS_TEXT, GRID_LINE, PANEL_HUES, PRIMARY_INK, SEMANTIC_COLORS } from "../config/paletteTokens.js";
 import { buildQuery, fetchJson, fmtCell, formatDateIST, formatTimeIST, isSmallGroup } from "../utils/formatters.js";
-import { buildAgencyDotPlotData, buildKitBoxRows, shortenLabel } from "../utils/bridgeChartHelpers.js";
+import { buildKitBoxRows } from "../utils/bridgeChartHelpers.js";
+import { CycleCylindersChart, PeopleWaffleChart, WarehouseArrowBarsChart } from "./BridgeRevision4Charts.jsx";
 import ChartPanel from "./shared/ChartPanel.jsx";
 import DashboardShell from "./shared/DashboardShell.jsx";
 import EChartCard from "./EChartCard.jsx";
@@ -1101,7 +1102,13 @@ export default function BridgeDashboard() {
       panelsContent={
         mode === "inkind" ? (
           <>
-            <EChartCard className="ov-span-2" title="Kits by warehouse and agency" loading={loading} isEmpty={!dotPlotData.whNames.length} emptyText="No data" option={ikWhAgencyOption} />
+            <ChartPanel className="ov-span-2" title="Kits by warehouse and agency">
+              {loading ? (
+                <div className="empty-state" role="status">Loading…</div>
+              ) : (
+                <WarehouseArrowBarsChart warehouses={ikWarehouses} sankeyLinks={ikSankeyLinks} />
+              )}
+            </ChartPanel>
             <EChartCard title="Kits by warehouse" loading={loading} isEmpty={!ikWarehouses.length} emptyText="No data" option={ikWhDonutOption} />
             <ChartPanel title="Kits by agency">
               {loading ? (
@@ -1167,14 +1174,21 @@ export default function BridgeDashboard() {
           </>
         ) : (
           <>
-            <EChartCard
+            <ChartPanel
               title="Where people drop out"
-              loading={loading}
-              isEmpty={!onListTot}
-              emptyText="No data"
-              option={cashDropoutOption}
-              headerAction={<ExpandBtn title="Where people drop out" onClick={(e) => openPanel("stage", e)} />}
-            />
+              onExpand={(e) => openPanel("stage", e)}
+            >
+              {loading ? (
+                <div className="empty-state" role="status">Loading…</div>
+              ) : (
+                <PeopleWaffleChart
+                  onListTot={onListTot}
+                  entitledTot={entitledTot}
+                  withAcctTot={withAcctTot}
+                  paidConfirmedTot={paidConfirmedTot}
+                />
+              )}
+            </ChartPanel>
 
             <EChartCard
               title="Paid per day (UGX)"
@@ -1191,26 +1205,8 @@ export default function BridgeDashboard() {
             >
               {loading ? (
                 <div className="empty-state" role="status">Loading…</div>
-              ) : !cycleDonutConfigs.length ? (
-                <div className="empty-state">No data</div>
               ) : (
-                <div className="ov-cycle-donuts-wrap">
-                  <div className="ov-cycle-donuts-legend">
-                    <span><i style={{ background: "#D97706" }} />Paid</span>
-                    <span><i style={{ background: "#FDE68A" }} />Not paid: no account</span>
-                  </div>
-                  <div
-                    className="ov-cycle-donuts-grid"
-                    style={cycleDonutConfigs.length === 1 ? { gridTemplateColumns: "1fr" } : undefined}
-                  >
-                    {cycleDonutConfigs.map((dc) => (
-                      <div key={dc.fullName} className="ov-cycle-donut-cell">
-                        <EChartCard title="" loading={false} isEmpty={false} option={dc.option} />
-                        <div className="ov-cycle-donut-label">{dc.name}</div>
-                      </div>
-                    ))}
-                  </div>
-                </div>
+                <CycleCylindersChart cycleRows={cycleRows} />
               )}
             </ChartPanel>
 
