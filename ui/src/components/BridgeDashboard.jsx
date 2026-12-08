@@ -46,6 +46,7 @@ export default function BridgeDashboard() {
       ledger: `/api/bridge/charts/ledger-layers${qs}`,
       byRegion: `/api/bridge/charts/by-region${qs}`,
       spar: `/api/bridge/charts/spar-details${qs}`,
+      cyclesSummary: `/api/bridge/charts/cycles-summary${qs}`,
     };
 
     Promise.all(
@@ -90,6 +91,9 @@ export default function BridgeDashboard() {
   const ledgerData = data.ledger || {};
   const regionItems = data.byRegion?.items || [];
   const spar = data.spar || {};
+  const cyclesSummary = data.cyclesSummary || {};
+  const cycleRows = cyclesSummary.cycles || [];
+  const attentionItems = cyclesSummary.attention_items || [];
 
   const revRate = Number(k.reversal_or_failure_rate?.value ?? 0);
   const entitledTot = Number(k.entitled?.value ?? 0);
@@ -165,8 +169,24 @@ export default function BridgeDashboard() {
     [k, paidSharePct, totalPaidUgx, revRate]
   );
 
-  // 1. Payment status (concentric radial rings — mutually exclusive summing to Entitled people)
+  // 1. Cash funnel (On the list -> Entitled -> With a bank account -> Payment sent -> Paid and confirmed)
+  const onListTot = Number(k.on_list?.value ?? 0);
   const payHues = PANEL_HUES.payments;
+
+  const funnelSteps = useMemo(() => {
+    const baseMax = Math.max(1, onListTot);
+    const items = [
+      { key: "on_list", label: "On the list", value: onListTot, color: "#94A3B8" },
+      { key: "entitled", label: "Entitled", value: entitledTot, color: "#6366F1" },
+      { key: "with_account", label: "With a bank account", value: withAcctTot, color: "#0284C7" },
+      { key: "sent", label: "Payment sent", value: Number(k.payments_sent?.value ?? 0), color: "#0EA5E9" },
+      { key: "paid", label: "Paid and confirmed", value: paidConfirmedTot, color: payHues.paymentStatus.reconciled },
+    ];
+    return items.map((it) => ({
+      ...it,
+      pctOfMax: Math.round((100 * it.value) / baseMax),
+    }));
+  }, [onListTot, entitledTot, withAcctTot, k.payments_sent, paidConfirmedTot, payHues]);
 
   const paymentStatusRows = useMemo(() => {
     const colorMap = {
@@ -185,41 +205,36 @@ export default function BridgeDashboard() {
     }));
   }, [stageItems, payHues]);
 
-  const radialMax = Math.max(1, entitledTot, ...paymentStatusRows.map((r) => r.value));
-
-  const stageRadialOption = useMemo(
+  const funnelOption = useMemo(
     () => ({
-      color: paymentStatusRows.map((r) => r.color),
       tooltip: {
-        trigger: "item",
-        formatter: (p) => `<b>${p.name}</b>: <b>${p.value}</b> of ${entitledTot} entitled`,
+        trigger: "axis",
+        axisPointer: { type: "shadow" },
+        formatter: (params) => {
+          const p = params?.[0];
+          const it = funnelSteps[p?.dataIndex ?? 0];
+          return it ? `<b>${it.label}</b>: <b>${it.value.toLocaleString()}</b>` : "";
+        },
       },
-      polar: { radius: ["26%", "88%"] },
-      angleAxis: { max: radialMax, startAngle: 90, show: false },
-      radiusAxis: {
+      grid: { left: 132, right: 44, top: 8, bottom: 16 },
+      xAxis: { type: "value", max: Math.max(1, onListTot), show: false },
+      yAxis: {
         type: "category",
-        data: [...paymentStatusRows].reverse().map((r) => r.label),
+        inverse: true,
+        data: funnelSteps.map((s) => s.label),
         axisLine: { show: false },
         axisTick: { show: false },
-        axisLabel: { show: false },
       },
       series: [
         {
           type: "bar",
-          coordinateSystem: "polar",
-          roundCap: true,
-          barWidth: 9,
-          showBackground: true,
-          backgroundStyle: { color: "#EEF2F7" },
-          data: [...paymentStatusRows].reverse().map((r) => ({
-            name: r.label,
-            value: r.value,
-            itemStyle: { color: r.color },
-          })),
+          barWidth: 16,
+          data: funnelSteps.map((s) => ({ value: s.value, itemStyle: { color: s.color, borderRadius: [0, 6, 6, 0] } })),
+          label: { show: true, position: "right", fontWeight: 700 },
         },
       ],
     }),
-    [entitledTot, paymentStatusRows, radialMax]
+    [funnelSteps, onListTot]
   );
 
   // 2. Paid per day (UGX) — smooth gradient area wave (Cobalt Blue family)
@@ -279,11 +294,11 @@ export default function BridgeDashboard() {
           },
           markPoint: dailyPeak
             ? {
-                symbolSize: [58, 40],
-                label: { fontSize: 9.5, color: "#ffffff", formatter: (p) => fmtUgx(p.value) },
-                itemStyle: { color: payHues.dailyDisbursed.primary },
-                data: [{ name: "Peak", coord: [formatDateIST(dailyPeak.day, false), dailyPeak.total_amount], value: dailyPeak.total_amount }],
-              }
+              symbolSize: [58, 40],
+              label: { fontSize: 9.5, color: "#ffffff", formatter: (p) => fmtUgx(p.value) },
+              itemStyle: { color: payHues.dailyDisbursed.primary },
+              data: [{ name: "Peak", coord: [formatDateIST(dailyPeak.day, false), dailyPeak.total_amount], value: dailyPeak.total_amount }],
+            }
             : undefined,
           data: dailyItems.map((d) => d.total_amount || 0),
         },
@@ -488,11 +503,14 @@ export default function BridgeDashboard() {
     if (!expandedPanel) return null;
     const map = {
       stage: {
-        title: "Payment status",
-        subtitle: `Entitled people breakdown (total = ${entitledTot})`,
-        option: stageRadialOption,
-        columns: ["Payment Status", "People", "Amount (UGX)"],
-        rows: paymentStatusRows.map((s) => [s.label, s.value, fmtUgx(s.amount)]),
+        title: "Cash payment funnel",
+        subtitle: `On the list (${onListTot}) to Paid and confirmed (${paidConfirmedTot})`,
+        option: funnelOption,
+        columns: ["Stage", "People", "Amount (UGX)"],
+        rows: [
+          ...funnelSteps.map((fStep) => [fStep.label, fStep.value, "—"]),
+          ...paymentStatusRows.map((s) => [s.label, s.value, fmtUgx(s.amount)]),
+        ],
       },
       daily: {
         title: "Paid per day (UGX)",
@@ -559,7 +577,7 @@ export default function BridgeDashboard() {
       },
     };
     return map[expandedPanel] || null;
-  }, [expandedPanel, entitledTot, stageRadialOption, paymentStatusRows, dailyOption, dailyItems, cycleBarOption, cycleBarItems, ledgerData, ledgerDebTot, ledgerCredTot, ledgerDebTx, ledgerCredTx, ledgerDiff, ledgerBalance, loading, regionOption, regionItems, sparCovOption, spar, resSucPct]);
+  }, [expandedPanel, onListTot, paidConfirmedTot, funnelOption, funnelSteps, paymentStatusRows, dailyOption, dailyItems, cycleBarOption, cycleBarItems, ledgerData, ledgerDebTot, ledgerCredTot, ledgerDebTx, ledgerCredTx, ledgerDiff, ledgerBalance, loading, regionOption, regionItems, sparCovOption, spar]);
 
   const config = DASHBOARD_CONFIGS.bridge;
 
@@ -580,26 +598,43 @@ export default function BridgeDashboard() {
       filterControls={(dispatchSide) => (
         <>
           <SidebarSelect id="br-prog" label="Programme" value={filters.programme || ""} options={filtersMeta?.programmes || []} onChange={(v) => setFilter("programme", v)} onSelectOpen={() => dispatchSide({ type: "SELECT_OPEN" })} onSelectClose={() => dispatchSide({ type: "SELECT_CLOSE" })} />
-          <SidebarSelect id="br-code" label="Benefit code" value={filters.benefit_code || ""} options={filtersMeta?.benefit_codes || []} onChange={(v) => setFilter("benefit_code", v)} onSelectOpen={() => dispatchSide({ type: "SELECT_OPEN" })} onSelectClose={() => dispatchSide({ type: "SELECT_CLOSE" })} />
-          <SidebarSelect id="br-stg" label="Payment status" value={filters.payment_stage || ""} options={filtersMeta?.payment_stages || []} formatOption={formatCodeLabel} onChange={(v) => setFilter("payment_stage", v)} onSelectOpen={() => dispatchSide({ type: "SELECT_OPEN" })} onSelectClose={() => dispatchSide({ type: "SELECT_CLOSE" })} />
+          <SidebarSelect id="br-cyc" label="Cycle" value={filters.cycle_name || ""} options={filtersMeta?.cycles || []} onChange={(v) => setFilter("cycle_name", v)} onSelectOpen={() => dispatchSide({ type: "SELECT_OPEN" })} onSelectClose={() => dispatchSide({ type: "SELECT_CLOSE" })} />
+          <SidebarSelect id="br-code" label="Benefit" value={filters.benefit_code || ""} options={filtersMeta?.benefit_codes || []} formatOption={formatCodeLabel} onChange={(v) => setFilter("benefit_code", v)} onSelectOpen={() => dispatchSide({ type: "SELECT_OPEN" })} onSelectClose={() => dispatchSide({ type: "SELECT_CLOSE" })} />
+          <div className="ov-filter-field">
+            <label htmlFor="br-from">From date (IST)</label>
+            <input id="br-from" type="date" value={filters.date_from || ""} onChange={(e) => setFilter("date_from", e.target.value)} />
+          </div>
+          <div className="ov-filter-field">
+            <label htmlFor="br-to">To date (IST)</label>
+            <input id="br-to" type="date" value={filters.date_to || ""} onChange={(e) => setFilter("date_to", e.target.value)} />
+          </div>
+          <SidebarSelect id="br-stg" label="Payment status" value={filters.payment_stage || ""} options={filtersMeta?.payment_stages || []} onChange={(v) => setFilter("payment_stage", v)} onSelectOpen={() => dispatchSide({ type: "SELECT_OPEN" })} onSelectClose={() => dispatchSide({ type: "SELECT_CLOSE" })} />
         </>
       )}
       panelsContent={
         <>
-          {/* 1. Payment status (concentric radial rings) */}
+          {/* 1. Cash payment funnel + status breakdown */}
           <ChartPanel
-            title="Payment status"
-            subtitle={`Entitled people: ${entitledTot} (${fmtCell(k.payments_sent)} sent)`}
+            title="Cash payment funnel"
+            subtitle={`On the list: ${onListTot} · Entitled: ${entitledTot}`}
             onExpand={(e) => openPanel("stage", e)}
           >
             {loading ? (
               <div className="empty-state" role="status">Loading…</div>
-            ) : !entitledTot ? (
-              <div className="empty-state">No entitled people match filters.</div>
+            ) : !onListTot ? (
+              <div className="empty-state">No records match filters.</div>
             ) : (
-              <div className="ov-legal-wrap">
-                <div className="ov-legal-gauge">
-                  <EChartCard title="" loading={false} isEmpty={false} option={stageRadialOption} />
+              <div>
+                <div className="ov-funnel-list">
+                  {funnelSteps.map((step) => (
+                    <div className="ov-funnel-row" key={step.key}>
+                      <span>{step.label}</span>
+                      <div className="ov-funnel-track">
+                        <div className="ov-funnel-fill" style={{ width: `${step.pctOfMax}%`, backgroundColor: step.color }} />
+                      </div>
+                      <strong style={{ textAlign: "right" }}>{step.value.toLocaleString()}</strong>
+                    </div>
+                  ))}
                 </div>
                 <div className="ov-status-legend">
                   {paymentStatusRows.map((r) => (
@@ -693,6 +728,61 @@ export default function BridgeDashboard() {
               </div>
             )}
           </ChartPanel>
+
+          {/* 7 & 8. Needs attention + Cycle summary table (full-width bottom row) */}
+          <div className="ov-bridge-bottom-grid" style={{ gridColumn: "1 / -1" }}>
+            <ChartPanel title="Needs attention" subtitle="Issues to follow up on">
+              {loading ? (
+                <div className="empty-state" role="status">Loading…</div>
+              ) : !attentionItems.length ? (
+                <div className="ov-attention-ok">Nothing needs attention</div>
+              ) : (
+                <div className="ov-attention-list">
+                  {attentionItems.map((it, idx) => (
+                    <div className="ov-attention-item" key={idx}>
+                      <span>•</span>
+                      <span>{it.text}</span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </ChartPanel>
+
+            <ChartPanel title="Cycle summary" subtitle="One row per cycle">
+              {loading ? (
+                <div className="empty-state" role="status">Loading…</div>
+              ) : !cycleRows.length ? (
+                <div className="empty-state">No cycles match filters.</div>
+              ) : (
+                <div style={{ overflowX: "auto" }}>
+                  <table className="ov-cycle-table">
+                    <thead>
+                      <tr>
+                        <th>Cycle</th>
+                        <th>On the list</th>
+                        <th>Entitled</th>
+                        <th>Paid</th>
+                        <th>Not paid</th>
+                        <th>Status</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {cycleRows.map((c, idx) => (
+                        <tr key={`${c.programme}-${c.cycle_name}-${idx}`}>
+                          <td>{c.cycle_name}</td>
+                          <td>{fmtCell(c.on_list)}</td>
+                          <td>{fmtCell(c.entitled)}</td>
+                          <td>{fmtCell(c.paid)}</td>
+                          <td>{fmtCell(c.not_paid)}</td>
+                          <td>{c.status}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </ChartPanel>
+          </div>
         </>
       }
     />

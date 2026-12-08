@@ -66,7 +66,7 @@ export const DASHBOARD_CONFIGS = {
     brandSub: "Staff Analytics",
     roleChip: "Payments Analyst",
     chartTypes: [
-      { id: "payment_status", chartType: "polar-bar" },
+      { id: "payment_status", chartType: "cash-funnel" },
       { id: "daily_disbursed", chartType: "area-line" },
       { id: "programme_cycle", chartType: "cycle-bar" },
       { id: "bank_ledger", chartType: "overlap-humps" },
@@ -78,7 +78,8 @@ export const DASHBOARD_CONFIGS = {
     footerGoal: "No personal data is shown. Fictional demo data.",
     filterDefs: [
       { key: "programme", id: "br-prog", label: "Programme", metaKey: "programmes" },
-      { key: "benefit_code", id: "br-code", label: "Benefit code", metaKey: "benefit_codes" },
+      { key: "cycle_name", id: "br-cyc", label: "Cycle", metaKey: "cycles" },
+      { key: "benefit_code", id: "br-code", label: "Benefit", metaKey: "benefit_codes" },
       { key: "payment_stage", id: "br-stg", label: "Payment status", metaKey: "payment_stages" },
     ],
   },

@@ -156,3 +156,113 @@ def compute_cash_bridge_metrics(
             for s in stages_summary
         ],
     }
+
+
+def compute_cash_cycles_and_attention(
+    disb_rows: Iterable[Dict[str, Any]],
+    env_rows: Optional[Iterable[Dict[str, Any]]] = None,
+    min_cell_size: int = 0,
+) -> Dict[str, Any]:
+    """Compute per-cycle cash summary rows and plain-English Needs attention items."""
+    by_cycle: Dict[tuple, List[Dict[str, Any]]] = {}
+    for r in disb_rows:
+        prog = r.get("programme") or "Cash programme"
+        cyc = r.get("cycle_name") or "Cycle"
+        by_cycle.setdefault((prog, cyc), []).append(r)
+
+    cycles: List[Dict[str, Any]] = []
+    tot_no_acct = 0
+    tot_sent_waiting = 0
+    tot_ready = 0
+    tot_rev = 0
+
+    for (prog, cyc), c_rows in sorted(by_cycle.items(), key=lambda x: (x[0][0], x[0][1])):
+        m = compute_cash_bridge_metrics(c_rows, min_cell_size=min_cell_size)
+        ent = int(m["entitled"]["value"] or 0)
+        paid = int(m["paid_confirmed"]["value"] or 0)
+        not_paid = int(m["not_paid"]["value"] or 0)
+        no_acct = int(m["no_account"]["value"] or 0)
+        rev = int(m["reversed_or_failed"]["value"] or 0)
+        stage_map = {s["key"]: int(s["value"] or 0) for s in m["stages"]}
+        sent_w = stage_map.get("sent_waiting", 0)
+        ready = stage_map.get("ready_to_send", 0)
+
+        tot_no_acct += no_acct
+        tot_sent_waiting += sent_w
+        tot_ready += ready
+        tot_rev += rev
+
+        if ent == 0:
+            status_text = "No one entitled"
+        elif paid == ent:
+            status_text = "All paid"
+        else:
+            parts = []
+            if paid > 0:
+                parts.append(f"{paid} paid")
+            if no_acct > 0:
+                parts.append(f"{no_acct} no bank account")
+            if sent_w > 0:
+                parts.append(f"{sent_w} waiting for bank")
+            if ready > 0:
+                parts.append(f"{ready} not yet sent")
+            if rev > 0:
+                parts.append(f"{rev} reversed or failed")
+            status_text = " · ".join(parts) if parts else f"{not_paid} not paid"
+
+        cycles.append(
+            {
+                "programme": prog,
+                "cycle_name": cyc,
+                "on_list": m["on_list"],
+                "entitled": m["entitled"],
+                "paid": m["paid_confirmed"],
+                "not_paid": m["not_paid"],
+                "paid_ugx": m["total_paid_ugx"]["value"],
+                "status": status_text,
+            }
+        )
+
+    attention: List[Dict[str, str]] = []
+    if tot_no_acct > 0:
+        attention.append(
+            {
+                "severity": "warn",
+                "text": f"{tot_no_acct} entitled people not paid: no registered bank account",
+            }
+        )
+    if tot_sent_waiting > 0:
+        attention.append(
+            {
+                "severity": "info",
+                "text": f"{tot_sent_waiting} payments sent and waiting for bank statement",
+            }
+        )
+    if tot_ready > 0:
+        attention.append(
+            {
+                "severity": "warn",
+                "text": f"{tot_ready} entitled people have a bank account but payment is not yet sent",
+            }
+        )
+    if tot_rev > 0:
+        attention.append(
+            {
+                "severity": "danger",
+                "text": f"{tot_rev} payments reversed or cancelled",
+            }
+        )
+
+    for e in env_rows or []:
+        fa = (e.get("funds_available") or "").upper()
+        fb = (e.get("funds_blocked") or "").upper()
+        cyc_lbl = e.get("cycle_name") or "Cycle"
+        if fa and fa != "FUNDS_AVAILABLE":
+            attention.append({"severity": "warn", "text": f"Funds check pending or failed for {cyc_lbl}"})
+        elif fb and fb != "FUNDS_BLOCK_SUCCESS":
+            attention.append({"severity": "warn", "text": f"Funds reservation pending for {cyc_lbl}"})
+
+    return {
+        "cycles": cycles,
+        "attention_items": attention,
+    }

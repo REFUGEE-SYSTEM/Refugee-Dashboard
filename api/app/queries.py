@@ -266,6 +266,7 @@ def build_pbms_list_where(f: PbmsFilters) -> Tuple[str, List[Any]]:
 @dataclass(frozen=True)
 class BridgeFilters:
     programme: Optional[str] = None
+    cycle_name: Optional[str] = None
     benefit_code: Optional[str] = None
     envelope_id: Optional[str] = None
     date_from: Optional[str] = None
@@ -308,6 +309,9 @@ def build_bridge_envelope_where(
     if f.programme:
         clauses.append("e.benefit_program_mnemonic = %s")
         params.append(f.programme)
+    if f.cycle_name:
+        clauses.append("e.cycle_code_mnemonic = %s")
+        params.append(f.cycle_name)
     if f.benefit_code:
         clauses.append("e.benefit_code_mnemonic = %s")
         params.append(f.benefit_code)
@@ -315,10 +319,10 @@ def build_bridge_envelope_where(
         clauses.append("e.id = %s")
         params.append(f.envelope_id)
     if f.date_from:
-        clauses.append("e.created_at::date >= %s::date")
+        clauses.append("(e.created_at AT TIME ZONE 'UTC' AT TIME ZONE 'Asia/Kolkata')::date >= %s::date")
         params.append(f.date_from)
     if f.date_to:
-        clauses.append("e.created_at::date <= %s::date")
+        clauses.append("(e.created_at AT TIME ZONE 'UTC' AT TIME ZONE 'Asia/Kolkata')::date <= %s::date")
         params.append(f.date_to)
     return " AND ".join(clauses), params
 
@@ -390,6 +394,9 @@ def build_bridge_cash_rows_sql(
     SELECT
       d.id AS disbursement_id,
       d.beneficiary_id,
+      e.id AS envelope_id,
+      e.benefit_program_mnemonic AS programme,
+      COALESCE(NULLIF(e.cycle_code_mnemonic, ''), (e.created_at AT TIME ZONE 'UTC' AT TIME ZONE 'Asia/Kolkata')::date::text) AS cycle_name,
       COALESCE(d.disbursement_quantity, 0)::float AS disbursement_quantity,
       d.cancellation_status,
       bc.sponsor_bank_dispatch_status,

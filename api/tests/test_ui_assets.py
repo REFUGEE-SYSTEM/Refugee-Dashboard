@@ -286,15 +286,17 @@ class TestUiHeaderLogo(unittest.TestCase):
             br_jsx = f.read()
         for removed in ("html2canvas", "Export CSV", "Screenshot", "handleBack", "Payment Funnel", "Time to pay", "/api/bridge/charts/funnel", "/api/bridge/charts/time-to-pay", "/api/bridge/charts/bank-ledger", "ov-kpi-note", 'type: "treemap"', 'type: "pictorialBar"', "BridgeLedgerLayersCard", "ov-seg-ctrl"):
             self.assertNotIn(removed, br_jsx)
-        for marker in ('coordinateSystem: "polar"', 'type: "line"', 'type: "bar"', "BridgeLedgerHumpsCard", 'type: "scatter"', 'type: "gauge"', "infoTooltip", "Total paid (UGX)", "People on the list", "Entitled people", "Paid and confirmed by bank"):
+        for marker in ('type: "line"', 'type: "bar"', "BridgeLedgerHumpsCard", 'type: "scatter"', 'type: "gauge"', "infoTooltip", "Total paid (UGX)", "People on the list", "Entitled people", "Paid and confirmed by bank", "ov-funnel-list", "Needs attention", "Cycle summary"):
             self.assertIn(marker, br_jsx)
         for ptitle in (
-            "Payment status",
+            "Cash payment funnel",
             "Paid per day (UGX)",
             "Amount by programme and cycle",
             "Bank Ledger (Debits vs Credits)",
             "Paid people by region & settlement",
             "SPAR mapped details",
+            "Needs attention",
+            "Cycle summary",
         ):
             self.assertIn(ptitle, br_jsx)
         self.assertIn("No personal data is shown. Fictional demo data.", dash_js)

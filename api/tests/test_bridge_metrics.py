@@ -5,10 +5,11 @@ import unittest
 from app.bridge_metrics import (
     classify_cash_entitled_row,
     compute_cash_bridge_metrics,
+    compute_cash_cycles_and_attention,
     has_registered_account,
     is_entitled_row,
 )
-from app.queries import build_ledger_layers_payload
+from app.queries import BridgeFilters, build_bridge_envelope_where, build_ledger_layers_payload
 
 
 class TestBridgeMetrics(unittest.TestCase):
@@ -227,6 +228,34 @@ class TestBridgeMetrics(unittest.TestCase):
         self.assertEqual(m_footer.group(1), "No personal data is shown. Fictional demo data.")
         for raw in ("CASH_DIGITAL", "COMMODITY", "SENT_TO_BANK", "UNRESOLVED_OR_PENDING", "TBD", "PLACEHOLDER", "UTC"):
             self.assertNotIn(raw, br_jsx)
+
+    def test_cycles_summary_attention_and_cycle_filter(self):
+        rows = [
+            {"programme": "RICAP", "cycle_name": "Disbursement Cycle 1", "beneficiary_id": "p1", "disbursement_quantity": 1000.0, "sponsor_bank_dispatch_status": "PROCESSED", "bank_account_number": "A1", "has_recon": True, "reversal_found": False},
+            {"programme": "RICAP", "cycle_name": "Disbursement Cycle 1", "beneficiary_id": "p2", "disbursement_quantity": 1000.0, "sponsor_bank_dispatch_status": "PROCESSED", "bank_account_number": "", "has_recon": False, "reversal_found": False},
+            {"programme": "RICAP", "cycle_name": "Disbursement Cycle 1", "beneficiary_id": "z1", "disbursement_quantity": 0.0, "sponsor_bank_dispatch_status": "PROCESSED", "bank_account_number": "", "has_recon": False, "reversal_found": False},
+        ]
+        res = compute_cash_cycles_and_attention(rows, env_rows=[{"cycle_name": "Disbursement Cycle 1", "funds_available": "FUNDS_AVAILABLE", "funds_blocked": "FUNDS_BLOCK_SUCCESS"}])
+        self.assertEqual(len(res["cycles"]), 1)
+        c = res["cycles"][0]
+        self.assertEqual(c["on_list"]["value"], 3)
+        self.assertEqual(c["entitled"]["value"], 2)
+        self.assertEqual(c["paid"]["value"], 1)
+        self.assertEqual(c["not_paid"]["value"], 1)
+        self.assertIn("1 paid", c["status"])
+        self.assertIn("1 no bank account", c["status"])
+        self.assertEqual(len(res["attention_items"]), 1)
+        self.assertIn("1 entitled people not paid: no registered bank account", res["attention_items"][0]["text"])
+
+        # All paid -> empty attention_items
+        res_ok = compute_cash_cycles_and_attention([rows[0]], env_rows=[{"cycle_name": "Disbursement Cycle 1", "funds_available": "FUNDS_AVAILABLE", "funds_blocked": "FUNDS_BLOCK_SUCCESS"}])
+        self.assertEqual(res_ok["attention_items"], [])
+        self.assertEqual(res_ok["cycles"][0]["status"], "All paid")
+
+        # Cycle filter SQL
+        w, p = build_bridge_envelope_where(BridgeFilters(cycle_name="Disbursement Cycle 2"), ["RICAP"])
+        self.assertIn("e.cycle_code_mnemonic = %s", w)
+        self.assertIn("Disbursement Cycle 2", p)
 
 
 if __name__ == "__main__":

@@ -5,7 +5,7 @@ import psycopg2
 import psycopg2.extras
 from fastapi import Depends, FastAPI, HTTPException, Query
 
-from .bridge_metrics import compute_cash_bridge_metrics
+from .bridge_metrics import compute_cash_bridge_metrics, compute_cash_cycles_and_attention
 from .cache import TTLCache
 from .config import Settings, get_settings
 from .location_mapping import map_settlement_to_district, normalize_key
@@ -1289,6 +1289,7 @@ def pbms_beneficiaries_summary(
 
 def _bridge_filters(
     programme: Optional[str] = Query(None),
+    cycle_name: Optional[str] = Query(None),
     benefit_code: Optional[str] = Query(None),
     envelope_id: Optional[str] = Query(None),
     date_from: Optional[str] = Query(None),
@@ -1301,6 +1302,7 @@ def _bridge_filters(
     src = envelope_source if envelope_source in ("pbms", "test", "all") else default_src
     return BridgeFilters(
         programme=programme or None,
+        cycle_name=cycle_name or None,
         benefit_code=benefit_code or None,
         envelope_id=envelope_id or None,
         date_from=date_from or None,
@@ -1321,32 +1323,36 @@ def bridge_filters(settings: Settings = Depends(get_settings)):
     cache = _get_cache(settings)
 
     def _load():
+        pbms_progs = _get_all_pbms_programmes(settings)
+        where_pbms, params_pbms = build_bridge_envelope_where(BridgeFilters(envelope_source="pbms"), pbms_progs)
         with _connect(settings.db_host, settings.bridge_port, settings.bridge_db, settings.ro_user, settings.ro_password) as conn:
-            progs = _fetchall(conn, "SELECT DISTINCT benefit_program_mnemonic AS v FROM disbursement_envelopes WHERE COALESCE(benefit_type, 'CASH_DIGITAL') <> 'COMMODITY' ORDER BY 1")
-            codes = _fetchall(conn, "SELECT DISTINCT benefit_code_mnemonic AS v FROM disbursement_envelopes WHERE COALESCE(benefit_type, 'CASH_DIGITAL') <> 'COMMODITY' ORDER BY 1")
+            progs = _fetchall(conn, f"SELECT DISTINCT benefit_program_mnemonic AS v FROM disbursement_envelopes e WHERE {where_pbms} ORDER BY 1", params_pbms)
+            cycles = _fetchall(conn, f"SELECT DISTINCT COALESCE(NULLIF(cycle_code_mnemonic, ''), (created_at AT TIME ZONE 'UTC' AT TIME ZONE 'Asia/Kolkata')::date::text) AS v FROM disbursement_envelopes e WHERE {where_pbms} ORDER BY 1", params_pbms)
+            codes = _fetchall(conn, f"SELECT DISTINCT benefit_code_mnemonic AS v FROM disbursement_envelopes e WHERE {where_pbms} ORDER BY 1", params_pbms)
             envs = _fetchall(
                 conn,
-                """
-                SELECT id, created_at::date::text AS envelope_date, benefit_program_mnemonic AS programme
-                FROM disbursement_envelopes
-                WHERE COALESCE(benefit_type, 'CASH_DIGITAL') <> 'COMMODITY'
+                f"""
+                SELECT id, (created_at AT TIME ZONE 'UTC' AT TIME ZONE 'Asia/Kolkata')::date::text AS envelope_date, benefit_program_mnemonic AS programme
+                FROM disbursement_envelopes e
+                WHERE {where_pbms}
                 ORDER BY created_at DESC, benefit_program_mnemonic ASC
                 """,
+                params_pbms,
             )
         return {
             "programmes": [r["v"] for r in progs],
+            "cycles": [r["v"] for r in cycles],
             "benefit_codes": [r["v"] for r in codes],
             "envelopes": [
                 {"value": str(r["id"]), "label": f"{r['envelope_date']} · {r['programme']}"}
                 for r in envs
             ],
             "payment_stages": [
-                "RECONCILED",
-                "SENT_TO_BANK",
-                "FA_RESOLVED",
-                "REVERSED",
-                "CANCELLED",
-                "UNRESOLVED_OR_PENDING",
+                {"value": "PAID_CONFIRMED", "label": "Paid and confirmed by bank"},
+                {"value": "SENT_WAITING", "label": "Sent, waiting for bank statement"},
+                {"value": "READY_TO_SEND", "label": "Pending (has bank account)"},
+                {"value": "NO_ACCOUNT", "label": "Not paid: no registered bank account"},
+                {"value": "REVERSED_OR_FAILED", "label": "Reversed or failed"},
             ],
             "envelope_sources": [
                 {"value": "pbms", "label": "PBMS programme cycles"},
@@ -1383,6 +1389,34 @@ def bridge_kpis(f: BridgeFilters = Depends(_bridge_filters), settings: Settings 
             "reversal_or_failure_rate": metrics["reversal_or_failure_rate"],
             "small_count_threshold": m,
         }
+
+    return cache.get_or_set(key, _load)
+
+
+@app.get("/api/bridge/charts/cycles-summary")
+def bridge_cycles_summary(f: BridgeFilters = Depends(_bridge_filters), settings: Settings = Depends(get_settings)):
+    cache = _get_cache(settings)
+    key = f"bridge:cycles_summary:{f}"
+
+    def _load():
+        m = settings.min_cell_size
+        pbms_progs = _get_all_pbms_programmes(settings)
+        disb_sql, disb_params = build_bridge_cash_rows_sql(f, pbms_progs)
+        env_where, env_params = build_bridge_envelope_where(f, pbms_progs)
+        env_sql = f"""
+        SELECT
+          e.id AS envelope_id,
+          COALESCE(NULLIF(e.cycle_code_mnemonic, ''), (e.created_at AT TIME ZONE 'UTC' AT TIME ZONE 'Asia/Kolkata')::date::text) AS cycle_name,
+          COALESCE(ec.funds_available_with_bank, '') AS funds_available,
+          COALESCE(ec.funds_blocked_with_bank, '') AS funds_blocked
+        FROM disbursement_envelopes e
+        LEFT JOIN envelope_batch_status_for_cash ec ON ec.disbursement_envelope_id = e.id
+        WHERE {env_where}
+        """.strip()
+        with _connect(settings.db_host, settings.bridge_port, settings.bridge_db, settings.ro_user, settings.ro_password) as conn:
+            disb_rows = _fetchall(conn, disb_sql, disb_params)
+            env_rows = _fetchall(conn, env_sql, env_params)
+        return compute_cash_cycles_and_attention(disb_rows, env_rows, min_cell_size=m)
 
     return cache.get_or_set(key, _load)
 
