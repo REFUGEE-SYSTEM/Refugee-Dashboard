@@ -463,6 +463,9 @@
 .ov-kpi--violet  { background: var(--kpi-violet-bg);  border-color: var(--kpi-violet-border);  border-top-color: var(--kpi-violet-accent);  color: var(--kpi-violet-ink); }
 .ov-kpi--sand    { background: var(--kpi-sand-bg);    border-color: var(--kpi-sand-border);    border-top-color: var(--kpi-sand-accent);    color: var(--kpi-sand-ink); }
 .ov-kpi--rose    { background: var(--kpi-rose-bg);    border-color: var(--kpi-rose-border);    border-top-color: var(--kpi-rose-accent);    color: var(--kpi-rose-ink); }
+.ov-kpi--indigo  { background: #EEF2FF; border-color: #C7D2FE; border-top-color: #4F46E5; color: #312E81; }
+.ov-kpi--sky     { background: #F0F9FF; border-color: #BAE6FD; border-top-color: #0284C7; color: #0C4A6E; }
+.ov-kpi--teal    { background: #F0FDFA; border-color: #99F6E4; border-top-color: #0D9488; color: #134E4A; }
 
 .ov-kpi-top {
   display: flex;
@@ -479,8 +482,640 @@
   text-overflow: ellipsis;
 }
 
+.ov-shell--bridge .ov-kpi-grid {
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 8px;
+  height: auto;
+  min-height: 92px;
+}
+
+.ov-shell--bridge .ov-kpi {
+  padding: 8px 10px;
+}
+
 .ov-shell--bridge .ov-kpi-label {
   font-size: 10.5px;
+}
+
+.ov-shell--bridge .ov-pay-grid {
+  grid-template-rows: minmax(252px, auto) minmax(252px, auto) auto !important;
+  height: auto !important;
+}
+
+.ov-shell--bridge .ov-pay-grid--inkind {
+  grid-template-rows: minmax(252px, auto) minmax(252px, auto) auto !important;
+}
+
+.ov-span-2 {
+  grid-column: span 2;
+}
+
+.ov-shell--bridge .ov-card {
+  min-height: 245px;
+}
+
+.ov-side-mode-switch {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+  background: rgba(255, 255, 255, 0.1);
+  padding: 4px;
+  border-radius: 10px;
+  margin-bottom: 10px;
+}
+
+.ov-side-mode-btn {
+  border: none;
+  background: transparent;
+  color: #cbd5e1;
+  font-size: 12px;
+  font-weight: 700;
+  padding: 7px 8px;
+  border-radius: 7px;
+  cursor: pointer;
+  text-align: center;
+}
+
+.ov-side-mode-btn.is-active {
+  background: #ffffff;
+  color: #0f2f63;
+}
+
+.ov-rail-mode-switch {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 10px;
+  width: 100%;
+  align-items: center;
+}
+
+.ov-rail-mode-btn {
+  width: 32px;
+  height: 28px;
+  border-radius: 7px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  background: rgba(255, 255, 255, 0.08);
+  color: #e2e8f0;
+  font-size: 11px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.ov-rail-mode-btn.is-active {
+  background: #ffffff;
+  color: #0f2f63;
+  border-color: #ffffff;
+}
+
+/* Kit boxes pictogram (In-kind: Kits by agency) */
+.ov-kit-boxes {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 2px 2px;
+  flex: 1;
+  min-height: 0;
+}
+
+.ov-kit-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-height: 178px;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+
+.ov-kit-row {
+  display: grid;
+  grid-template-columns: 112px 1fr auto;
+  align-items: center;
+  gap: 8px;
+}
+
+.ov-kit-label {
+  font-size: 11px;
+  font-weight: 700;
+  color: #0f172a;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ov-kit-track {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px;
+}
+
+.ov-kit-box {
+  width: 7px;
+  height: 12px;
+  border-radius: 2px;
+  flex: 0 0 auto;
+}
+
+.ov-kit-box--partial {
+  opacity: 0.45;
+}
+
+.ov-kit-count {
+  font-size: 11px;
+  font-weight: 700;
+  color: #0f172a;
+  white-space: nowrap;
+}
+
+.ov-kit-note {
+  font-size: 10.5px;
+  color: #64748b;
+  font-weight: 600;
+  text-align: right;
+}
+
+/* Cash: Bank check two big number cards */
+.ov-bank-cards {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  gap: 10px;
+  flex: 1;
+  padding: 8px 2px;
+}
+
+.ov-bank-card {
+  background: #eff6ff;
+  border: 1.5px solid #bfdbfe;
+  border-radius: 12px;
+  padding: 14px 10px;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.ov-bank-card-label {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #1e40af;
+}
+
+.ov-bank-card-amt {
+  font-size: 19px;
+  font-weight: 800;
+  color: #0f2f63;
+  line-height: 1.15;
+}
+
+.ov-bank-card-sub {
+  font-size: 11px;
+  font-weight: 600;
+  color: #3b82f6;
+}
+
+.ov-bank-mid {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 6px 9px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.ov-bank-mid--ok {
+  background: #ecfdf5;
+  color: #059669;
+  border: 1px solid #a7f3d0;
+}
+
+.ov-bank-mid--warn {
+  background: #fffbeb;
+  color: #d97706;
+  border: 1px solid #fde68a;
+}
+
+/* Cash: Small cycle donuts */
+.ov-cycle-donuts-wrap {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+}
+
+.ov-cycle-donuts-legend {
+  display: flex;
+  justify-content: flex-end;
+  gap: 12px;
+  font-size: 10px;
+  color: #475569;
+  font-weight: 600;
+  margin-bottom: 2px;
+}
+
+.ov-cycle-donuts-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.ov-cycle-donuts-legend i {
+  width: 9px;
+  height: 9px;
+  border-radius: 2px;
+  display: inline-block;
+}
+
+.ov-cycle-donuts-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px 6px;
+  flex: 1;
+  min-height: 0;
+}
+
+.ov-cycle-donut-cell {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  min-height: 90px;
+}
+
+.ov-cycle-donut-cell .ov-card {
+  border: none;
+  box-shadow: none;
+  padding: 0;
+  min-height: 76px !important;
+  height: 76px;
+  width: 100%;
+  background: transparent;
+}
+
+.ov-cycle-donut-label {
+  font-size: 10px;
+  font-weight: 700;
+  color: #0f172a;
+  margin-top: -2px;
+}
+
+/* Cash: People Honeycomb */
+.ov-honeycomb-wrap {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: 1;
+  min-height: 0;
+  padding: 2px 0;
+}
+
+.ov-waffle-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  font-size: 10px;
+  font-weight: 600;
+  color: #334155;
+}
+
+.ov-waffle-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.ov-waffle-swatch {
+  width: 9px;
+  height: 9px;
+  border-radius: 2.5px;
+  display: inline-block;
+}
+
+.ov-waffle-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(8px, 1fr));
+  gap: 3px;
+  align-content: start;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.ov-waffle-sq {
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+  justify-self: center;
+}
+
+.ov-waffle-sq--partial {
+  opacity: 0.45;
+}
+
+.ov-waffle-note {
+  font-size: 10px;
+  font-weight: 600;
+  color: #64748b;
+  text-align: right;
+}
+
+/* Cash: 3D-style Cylinders */
+.ov-cyl-wrap {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  justify-content: space-between;
+}
+
+.ov-cyl-scroll {
+  overflow-x: auto;
+  overflow-y: hidden;
+  flex: 1;
+  min-height: 0;
+  scrollbar-width: thin;
+}
+
+.ov-cyl-track {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-around;
+  gap: 8px;
+  min-width: 100%;
+  height: 100%;
+  padding: 2px 4px 4px;
+}
+
+.ov-cyl-item {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  flex: 1 0 72px;
+  max-width: 108px;
+}
+
+.ov-cyl-amt {
+  font-size: 9.5px;
+  font-weight: 700;
+  color: var(--text-primary);
+  white-space: nowrap;
+  margin-bottom: 1px;
+}
+
+.ov-cyl-leader {
+  width: 1px;
+  height: 7px;
+  background: var(--blue-700);
+  opacity: 0.65;
+  margin-bottom: 1px;
+}
+
+.ov-cyl-lbl {
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--text-primary);
+  margin-top: 3px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 96px;
+  text-align: center;
+}
+
+.ov-cyl-slider-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-top: 4px;
+  font-size: 10px;
+  color: var(--text-muted);
+}
+
+.ov-cyl-slider {
+  flex: 1;
+  accent-color: var(--blue-700);
+  height: 4px;
+}
+
+/* In-kind: Infographic arrow-topped bar graph */
+.ov-arrow-wrap {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  justify-content: space-between;
+}
+
+.ov-arrow-scroll {
+  overflow-x: auto;
+  overflow-y: hidden;
+  flex: 1;
+  min-height: 0;
+  scrollbar-width: thin;
+}
+
+.ov-arrow-inner {
+  display: flex;
+  flex-direction: column;
+  min-width: 100%;
+}
+
+.ov-arrow-tags {
+  display: grid;
+  gap: 8px;
+  padding: 2px 8px 0 38px;
+}
+
+.ov-arrow-tag-col {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  min-width: 0;
+}
+
+.ov-arrow-pill {
+  color: #ffffff;
+  font-size: 10px;
+  font-weight: 700;
+  padding: 2px 10px;
+  border-radius: 999px;
+  white-space: nowrap;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ov-arrow-sub {
+  font-size: 9.5px;
+  color: #64748b;
+  font-weight: 600;
+  text-align: center;
+  margin-top: 3px;
+  line-height: 1.25;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  max-width: 100%;
+}
+
+.ov-attention-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 7px 14px;
+  border-radius: 10px;
+  font-size: 12.5px;
+  margin-top: 8px;
+  margin-bottom: 8px;
+}
+
+.ov-attention-banner--ok {
+  background: #ecfdf5;
+  border: 1px solid #a7f3d0;
+  color: #065f46;
+}
+
+.ov-attention-banner--warn {
+  background: #fffbeb;
+  border: 1px solid #fde68a;
+  color: #92400e;
+}
+
+.ov-ik-strip {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 8px;
+  padding: 6px 0;
+}
+
+.ov-ik-stage {
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  padding: 8px 10px;
+  text-align: center;
+  font-size: 11.5px;
+}
+
+.ov-ik-stage.is-done {
+  background: #ecfdf5;
+  border-color: #a7f3d0;
+  color: #065f46;
+}
+
+.ov-ik-stage.is-muted {
+  background: #f1f5f9;
+  border-color: #cbd5e1;
+  color: #64748b;
+}
+
+.ov-cycle-details {
+  background: #ffffff;
+  border: 1px solid var(--border-subtle);
+  border-radius: 14px;
+  padding: 10px 14px;
+}
+
+.ov-cycle-details summary {
+  cursor: pointer;
+  font-weight: 700;
+  font-size: 13px;
+  color: #0f2f63;
+}
+
+.ov-kpi--muted {
+  background: #f8fafc;
+  border-color: #cbd5e1;
+  border-top-color: #94a3b8;
+  color: #475569;
+}
+
+.ov-bridge-bottom-grid {
+  display: grid;
+  grid-template-columns: minmax(280px, 1fr) minmax(420px, 2fr);
+  gap: 12px;
+  margin-top: 12px;
+}
+
+.ov-funnel-list {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  margin-bottom: 10px;
+}
+
+.ov-funnel-row {
+  display: grid;
+  grid-template-columns: 138px 1fr 48px;
+  align-items: center;
+  gap: 8px;
+  font-size: 11.5px;
+}
+
+.ov-funnel-track {
+  height: 12px;
+  border-radius: 6px;
+  background: #eef2f7;
+  overflow: hidden;
+}
+
+.ov-funnel-fill {
+  height: 100%;
+  border-radius: 6px;
+  transition: width 0.2s ease;
+}
+
+.ov-cycle-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+
+.ov-cycle-table th,
+.ov-cycle-table td {
+  padding: 6px 8px;
+  border-bottom: 1px solid #e2e8f0;
+  text-align: left;
+}
+
+.ov-cycle-table th {
+  font-size: 11px;
+  color: #475569;
+  font-weight: 700;
+}
+
+.ov-attention-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-size: 12.5px;
+}
+
+.ov-attention-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: #fffbeb;
+  border: 1px solid #fde68a;
+  color: #92400e;
+}
+
+.ov-attention-ok {
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: #ecfdf5;
+  border: 1px solid #a7f3d0;
+  color: #065f46;
+  font-weight: 600;
+  font-size: 12.5px;
 }
 
 .ov-kpi-mid {

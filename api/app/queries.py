@@ -266,6 +266,7 @@ def build_pbms_list_where(f: PbmsFilters) -> Tuple[str, List[Any]]:
 @dataclass(frozen=True)
 class BridgeFilters:
     programme: Optional[str] = None
+    cycle_name: Optional[str] = None
     benefit_code: Optional[str] = None
     envelope_id: Optional[str] = None
     date_from: Optional[str] = None
@@ -274,14 +275,20 @@ class BridgeFilters:
     envelope_source: str = "pbms"  # "pbms" | "test" | "all"
 
 
-BRIDGE_STAGE_CASE = """
+BRIDGE_FA_RESOLVED_EXPR = (
+    "(COALESCE(fa.bank_account_number, '') <> '' "
+    "OR COALESCE(fa.mobile_number, '') <> '' "
+    "OR COALESCE(fa.mapper_resolved_fa, '') <> '')"
+)
+
+BRIDGE_STAGE_CASE = f"""
 CASE
-  WHEN d.cancellation_status = 'CANCELLED' THEN 'CANCELLED'
-  WHEN r.disbursement_id IS NOT NULL AND r.reversal_found = true THEN 'REVERSED'
-  WHEN r.disbursement_id IS NOT NULL THEN 'RECONCILED'
-  WHEN bc.sponsor_bank_dispatch_status = 'PROCESSED' THEN 'SENT_TO_BANK'
-  WHEN fa.bank_account_number IS NOT NULL AND fa.bank_account_number <> '' THEN 'FA_RESOLVED'
-  ELSE 'UNRESOLVED_OR_PENDING'
+  WHEN COALESCE(d.disbursement_quantity, 0) <= 0 THEN 'NOT_ENTITLED'
+  WHEN d.cancellation_status = 'CANCELLED' OR (r.disbursement_id IS NOT NULL AND COALESCE(r.reversal_found, false) = true) THEN 'REVERSED_OR_FAILED'
+  WHEN r.disbursement_id IS NOT NULL THEN 'PAID_CONFIRMED'
+  WHEN {BRIDGE_FA_RESOLVED_EXPR} AND bc.sponsor_bank_dispatch_status = 'PROCESSED' THEN 'SENT_WAITING'
+  WHEN {BRIDGE_FA_RESOLVED_EXPR} THEN 'READY_TO_SEND'
+  ELSE 'NO_ACCOUNT'
 END
 """.strip()
 
@@ -289,8 +296,12 @@ END
 def build_bridge_envelope_where(
     f: BridgeFilters,
     pbms_programmes: Optional[List[str]] = None,
+    benefit_type_mode: str = "cash",
 ) -> Tuple[str, List[Any]]:
-    clauses = ["COALESCE(e.benefit_type, 'CASH_DIGITAL') <> 'COMMODITY'"]
+    if benefit_type_mode == "inkind":
+        clauses = ["COALESCE(e.benefit_type, 'CASH_DIGITAL') = 'COMMODITY'"]
+    else:
+        clauses = ["COALESCE(e.benefit_type, 'CASH_DIGITAL') <> 'COMMODITY'"]
     params: List[Any] = []
     progs = list(pbms_programmes or [])
     if f.envelope_source == "pbms":
@@ -302,6 +313,9 @@ def build_bridge_envelope_where(
     if f.programme:
         clauses.append("e.benefit_program_mnemonic = %s")
         params.append(f.programme)
+    if f.cycle_name:
+        clauses.append("e.cycle_code_mnemonic = %s")
+        params.append(f.cycle_name)
     if f.benefit_code:
         clauses.append("e.benefit_code_mnemonic = %s")
         params.append(f.benefit_code)
@@ -309,10 +323,10 @@ def build_bridge_envelope_where(
         clauses.append("e.id = %s")
         params.append(f.envelope_id)
     if f.date_from:
-        clauses.append("e.created_at::date >= %s::date")
+        clauses.append("(e.created_at AT TIME ZONE 'UTC' AT TIME ZONE 'Asia/Kolkata')::date >= %s::date")
         params.append(f.date_from)
     if f.date_to:
-        clauses.append("e.created_at::date <= %s::date")
+        clauses.append("(e.created_at AT TIME ZONE 'UTC' AT TIME ZONE 'Asia/Kolkata')::date <= %s::date")
         params.append(f.date_to)
     return " AND ".join(clauses), params
 
@@ -375,6 +389,36 @@ def build_bridge_disbursement_stages_sql(
     return sql, params
 
 
+def build_bridge_cash_rows_sql(
+    f: BridgeFilters,
+    pbms_programmes: Optional[List[str]] = None,
+) -> Tuple[str, List[Any]]:
+    where, params = build_bridge_disb_where(f, pbms_programmes)
+    sql = f"""
+    SELECT
+      d.id AS disbursement_id,
+      d.beneficiary_id,
+      e.id AS envelope_id,
+      e.benefit_program_mnemonic AS programme,
+      COALESCE(NULLIF(e.cycle_code_mnemonic, ''), (e.created_at AT TIME ZONE 'UTC' AT TIME ZONE 'Asia/Kolkata')::date::text) AS cycle_name,
+      COALESCE(d.disbursement_quantity, 0)::float AS disbursement_quantity,
+      d.cancellation_status,
+      bc.sponsor_bank_dispatch_status,
+      fa.bank_account_number,
+      fa.mobile_number,
+      fa.mapper_resolved_fa,
+      (r.disbursement_id IS NOT NULL) AS has_recon,
+      COALESCE(r.reversal_found, false) AS reversal_found
+    FROM disbursements d
+    JOIN disbursement_envelopes e ON e.id = d.disbursement_envelope_id
+    LEFT JOIN disbursement_batch_control bc ON bc.id = d.disbursement_batch_control_id
+    LEFT JOIN disbursement_resolution_financial_address fa ON fa.disbursement_id = d.id
+    LEFT JOIN disbursement_recons r ON r.disbursement_id = d.id
+    WHERE {where}
+    """.strip()
+    return sql, params
+
+
 def build_bridge_daily_disbursed_sql(
     f: BridgeFilters,
     pbms_programmes: Optional[List[str]] = None,
@@ -382,7 +426,7 @@ def build_bridge_daily_disbursed_sql(
     where, params = build_bridge_disb_where(f, pbms_programmes)
     sql = f"""
     SELECT
-      DATE_TRUNC('day', d.created_at)::date::text AS day,
+      DATE_TRUNC('day', (COALESCE(r.created_at, d.created_at) AT TIME ZONE 'UTC' AT TIME ZONE 'Asia/Kolkata'))::date::text AS day,
       COUNT(*) AS disbursement_count,
       COALESCE(SUM(d.disbursement_quantity), 0)::float AS total_amount
     FROM disbursements d
@@ -391,6 +435,9 @@ def build_bridge_daily_disbursed_sql(
     LEFT JOIN disbursement_resolution_financial_address fa ON fa.disbursement_id = d.id
     LEFT JOIN disbursement_recons r ON r.disbursement_id = d.id
     WHERE {where}
+      AND COALESCE(d.disbursement_quantity, 0) > 0
+      AND r.disbursement_id IS NOT NULL
+      AND COALESCE(r.reversal_found, false) = false
     GROUP BY 1
     ORDER BY 1 ASC
     """.strip()
@@ -454,8 +501,8 @@ def build_bridge_accounting_logs_sql() -> str:
       customer_reference_no AS cust_ref,
       debit_credit::text AS dc,
       COALESCE(transaction_amount, 0)::float AS amt,
-      DATE_TRUNC('day', created_at)::date::text AS day_ts,
-      TO_CHAR(DATE_TRUNC('hour', created_at), 'YYYY-MM-DD HH24:00') AS hour_ts
+      DATE_TRUNC('day', (created_at AT TIME ZONE 'UTC' AT TIME ZONE 'Asia/Kolkata'))::date::text AS day_ts,
+      TO_CHAR(DATE_TRUNC('hour', (created_at AT TIME ZONE 'UTC' AT TIME ZONE 'Asia/Kolkata')), 'YYYY-MM-DD HH24:00') AS hour_ts
     FROM accounting_logs
     ORDER BY created_at ASC, id ASC
     """.strip()
