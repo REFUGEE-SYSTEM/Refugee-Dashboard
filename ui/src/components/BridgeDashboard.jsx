@@ -73,7 +73,7 @@ export default function BridgeDashboard() {
       .catch((e) => setError(e.message));
     fetchJson("/api/bridge/inkind/filters")
       .then(setInkindFiltersMeta)
-      .catch(() => {});
+      .catch(() => { });
   }, []);
 
   useEffect(() => {
@@ -704,114 +704,6 @@ export default function BridgeDashboard() {
     ],
     [ik]
   );
-
-  // 2a. Kits by warehouse and agency (Agency Dot Plot: true x-y chart, dodged slots, unique shape & colour per agency)
-  const dotPlotData = useMemo(
-    () => buildAgencyDotPlotData(ikWarehouses, ikAgencies, ikSankeyLinks),
-    [ikWarehouses, ikAgencies, ikSankeyLinks]
-  );
-
-  const ikWhAgencyOption = useMemo(() => {
-    const { whNames, whTotals, agNames, series } = dotPlotData;
-    const hasZoom = whNames.length > 8;
-    return {
-      tooltip: {
-        trigger: "item",
-        formatter: (p) => {
-          const d = p.data || {};
-          return `<b>${d.warehouse}</b><br/>${d.agency}: <b>${d.kits} kits</b>`;
-        },
-      },
-      legend: {
-        top: 0,
-        left: 0,
-        right: 8,
-        data: agNames,
-        itemWidth: 11,
-        itemHeight: 11,
-        textStyle: { fontSize: 10, color: PRIMARY_INK },
-      },
-      grid: { left: 40, right: 16, top: 34, bottom: hasZoom ? 56 : 38 },
-      xAxis: {
-        type: "value",
-        min: -1,
-        max: Math.max(1, whNames.length),
-        interval: 1,
-        axisLine: { lineStyle: { color: GRID_LINE } },
-        axisTick: { show: false },
-        splitLine: { show: false },
-        axisLabel: {
-          interval: 0,
-          fontSize: 10,
-          lineHeight: 13,
-          color: PRIMARY_INK,
-          formatter: (val) => {
-            const idx = Math.round(val);
-            if (Math.abs(val - idx) > 0.01 || idx < 0 || idx >= whNames.length) return "";
-            const shortWh = shortenLabel(whNames[idx].replace(/^WH\s+/i, ""), 13);
-            return `{wh|${shortWh}}\n{tot|${whTotals[idx] || 0} kits}`;
-          },
-          rich: {
-            wh: { fontSize: 10, fontWeight: 700, color: PRIMARY_INK },
-            tot: { fontSize: 9.5, fontWeight: 600, color: AXIS_TEXT },
-          },
-        },
-      },
-      yAxis: {
-        type: "value",
-        min: 0,
-        splitNumber: 4,
-        max: (v) => Math.ceil((v.max || 10) * 1.24),
-        splitLine: { lineStyle: { color: GRID_LINE } },
-        axisLine: { show: true, lineStyle: { color: GRID_LINE } },
-        axisLabel: { fontSize: 10, color: AXIS_TEXT },
-      },
-      ...(hasZoom
-        ? {
-            dataZoom: [
-              {
-                type: "slider",
-                xAxisIndex: 0,
-                startValue: -0.6,
-                endValue: 7.6,
-                height: 14,
-                bottom: 4,
-                borderColor: "#CBD5E1",
-                fillerColor: "rgba(8, 145, 178, 0.16)",
-              },
-            ],
-          }
-        : {}),
-      series: series.map((s, sIdx) => ({
-        name: s.name,
-        type: "scatter",
-        symbol: s.shape,
-        symbolSize: 12,
-        itemStyle: { color: s.color, borderColor: "#ffffff", borderWidth: 1.5 },
-        label: {
-          show: true,
-          position: "top",
-          distance: 4,
-          fontSize: 9.5,
-          fontWeight: 700,
-          color: PRIMARY_INK,
-          formatter: (p) => String(p.data?.kits ?? ""),
-        },
-        ...(sIdx === 0
-          ? {
-              markLine: {
-                silent: true,
-                symbol: "none",
-                lineStyle: { color: "#CBD5E1", type: "dashed", width: 1 },
-                label: { show: false },
-                data: whNames.map((_, i) => ({ xAxis: i })),
-              },
-            }
-          : {}),
-        data: s.points,
-      })),
-    };
-  }, [dotPlotData]);
 
   // 2c. Kits by warehouse (donut with total in centre & % share)
   const whTotalKits = useMemo(() => ikWarehouses.reduce((s, r) => s + Number(r.kits || 0), 0), [ikWarehouses]);
