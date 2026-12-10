@@ -313,6 +313,7 @@ def compute_inkind_bridge_metrics(
     geo_rows: Iterable[Dict[str, Any]],
     notif_count: int = 0,
     min_cell_size: int = 0,
+    delivery_rows: Optional[List[Dict[str, Any]]] = None,
 ) -> Dict[str, Any]:
     """Compute Stage 4 in-kind KPIs, funnel, warehouse/agency/location/cycle breakdowns, and attention items."""
     envs = list(env_rows)
@@ -387,8 +388,13 @@ def compute_inkind_bridge_metrics(
     for d in disbs:
         disb_by_env.setdefault(str(d.get("disbursement_envelope_id") or ""), []).append(d)
 
+    delivery_by_env: Optional[Dict[str, Dict[str, Any]]] = None
+    if delivery_rows is not None:
+        delivery_by_env = {str(r.get("disbursement_envelope_id") or ""): r for r in delivery_rows}
+
     cycle_agg: Dict[tuple, Dict[str, Any]] = {}
     no_loc_cycles: List[str] = []
+    total_confirmed_kits = 0
     for e in envs:
         eid = str(e.get("id") or "")
         prog = e.get("benefit_program_mnemonic") or "In-kind programme"
@@ -403,6 +409,14 @@ def compute_inkind_bridge_metrics(
         if e_kits > 0 and not e_geos:
             no_loc_cycles.append(cyc)
 
+        e_confirmed = 0
+        e_pod_ts = None
+        if delivery_by_env is not None:
+            drow = delivery_by_env.get(eid) or {}
+            e_confirmed = int(drow.get("kits_confirmed") or 0)
+            e_pod_ts = drow.get("last_confirmed_at")
+            total_confirmed_kits += e_confirmed
+
         cur = cycle_agg.setdefault(
             (prog, cyc),
             {
@@ -411,22 +425,29 @@ def compute_inkind_bridge_metrics(
                 "on_list": 0,
                 "entitled": 0,
                 "assigned": 0,
+                "confirmed": 0,
                 "last_ts": e.get("updated_at") or e.get("created_at"),
             },
         )
         cur["on_list"] += len(e_disbs) or int(e.get("number_of_disbursements") or 0)
         cur["entitled"] += len(e_entitled) or e_kits
         cur["assigned"] += e_assigned
-        cand_ts = e.get("updated_at") or e.get("created_at")
-        if cand_ts and (not cur["last_ts"] or str(cand_ts) > str(cur["last_ts"])):
-            cur["last_ts"] = cand_ts
+        cur["confirmed"] += e_confirmed
+        for cand_ts in (e.get("updated_at") or e.get("created_at"), e_pod_ts):
+            if cand_ts and (not cur["last_ts"] or str(cand_ts) > str(cur["last_ts"])):
+                cur["last_ts"] = cand_ts
 
     cycles: List[Dict[str, Any]] = []
     for (_prog, _cyc), c in sorted(cycle_agg.items(), key=lambda x: (x[0][0], x[0][1])):
         ent = c["entitled"]
         asg = c["assigned"]
+        conf = c["confirmed"]
         if ent == 0:
             st = "No one entitled"
+        elif delivery_by_env is not None and conf >= ent:
+            st = "All deliveries confirmed"
+        elif delivery_by_env is not None and conf > 0:
+            st = f"{conf} of {ent} deliveries confirmed"
         elif asg >= ent:
             st = "Assigned to warehouses; awaiting delivery confirmation"
         elif asg > 0:
@@ -440,7 +461,7 @@ def compute_inkind_bridge_metrics(
                 "on_list": suppress_count(c["on_list"], min_cell_size),
                 "entitled": suppress_count(ent, min_cell_size),
                 "assigned": suppress_count(asg, min_cell_size),
-                "delivered": "Not available",
+                "delivered": f"{conf} of {ent}" if delivery_by_env is not None else "Not available",
                 "last_update_ist": format_ist_datetime(c["last_ts"]),
                 "status": st,
             }
@@ -460,6 +481,26 @@ def compute_inkind_bridge_metrics(
         else "Waiting for location or warehouse assignment"
     )
 
+    if delivery_by_env is not None:
+        pct_confirmed = round((total_confirmed_kits / kits_declared) * 100.0, 1) if kits_declared > 0 else 0.0
+        deliveries_kpi = suppress_count(total_confirmed_kits, min_cell_size)
+        deliveries_note = f"of {kits_declared} kits ({pct_confirmed:.1f}%)"
+        funnel_delivered = {
+            "key": "delivered",
+            "label": "Delivered",
+            "value": total_confirmed_kits,
+            "note": f"{total_confirmed_kits} of {kits_declared} kits ({pct_confirmed:.1f}%)",
+        }
+    else:
+        deliveries_kpi = None
+        deliveries_note = "Not available: no delivery confirmation feed yet"
+        funnel_delivered = {
+            "key": "delivered",
+            "label": "Delivered",
+            "value": None,
+            "note": "Not available: no delivery confirmation feed yet",
+        }
+
     return {
         "kpis": {
             "kits_declared": suppress_count(kits_declared, min_cell_size),
@@ -469,8 +510,8 @@ def compute_inkind_bridge_metrics(
             "locations_identified": suppress_count(len(loc_agg), min_cell_size),
             "warehouses_used": suppress_count(len(wh_agg), min_cell_size),
             "agencies_used": suppress_count(len(ag_agg), min_cell_size),
-            "deliveries_confirmed": None,
-            "deliveries_note": "Not available: no delivery confirmation feed yet",
+            "deliveries_confirmed": deliveries_kpi,
+            "deliveries_note": deliveries_note,
             "not_assigned_yet": suppress_count(not_assigned_yet, min_cell_size),
             "not_assigned_reason": not_assigned_reason,
             "partner_messages_count": suppress_count(notif_count, min_cell_size),
@@ -481,7 +522,7 @@ def compute_inkind_bridge_metrics(
             {"key": "location", "label": "Location identified", "value": kits_loc_matched},
             {"key": "warehouse", "label": "Warehouse assigned", "value": kits_assigned_wh},
             {"key": "agency", "label": "Agency assigned", "value": kits_assigned_ag},
-            {"key": "delivered", "label": "Delivered", "value": None, "note": "Not available: no delivery confirmation feed yet"},
+            funnel_delivered,
         ],
         "by_warehouse": sorted(wh_agg.values(), key=lambda x: (-x["kits"], x["label"])),
         "by_agency": sorted(ag_agg.values(), key=lambda x: (-x["kits"], x["label"])),

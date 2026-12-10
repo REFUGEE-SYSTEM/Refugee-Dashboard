@@ -1,0 +1,55 @@
+#!/usr/bin/env bash
+set -euo pipefail
+set +x
+
+DRY_RUN=false
+for arg in "$@"; do
+  case "$arg" in
+    --dry-run) DRY_RUN=true ;;
+    --help|-h)
+      cat <<'EOF'
+Usage: ./scripts/revoke-dashboard-deliveries.sh [--dry-run]
+
+Revokes SELECT access on public.delivery_confirmations_summary from dashboard_ro.
+EOF
+      exit 0
+      ;;
+    *)
+      echo "Unknown argument: $arg" >&2
+      exit 1
+      ;;
+  esac
+done
+
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$ROOT_DIR"
+
+if [[ -f .env ]]; then
+  set -a
+  # shellcheck disable=SC1091
+  source .env
+  set +a
+fi
+
+RO_USER="${DASHBOARD_RO_USER:-dashboard_ro}"
+if [[ ! "$RO_USER" =~ ^[a-z_][a-z0-9_]*$ ]]; then
+  echo "[revoke-deliveries] Invalid DASHBOARD_RO_USER identifier." >&2
+  exit 1
+fi
+
+BRIDGE_C="${BRIDGE_PG_CONTAINER:-refugee-g2p-bridge-postgres-1}"
+BRIDGE_DB="${BRIDGE_DB_NAME:-g2pbridgedb}"
+
+if [[ "$DRY_RUN" == "true" ]]; then
+  echo "[revoke-deliveries][dry-run] Role: ${RO_USER} container=${BRIDGE_C} db=${BRIDGE_DB}"
+  exit 0
+fi
+
+export RO_USER TARGET_DB="$BRIDGE_DB"
+docker exec -i -e RO_USER -e TARGET_DB "$BRIDGE_C" \
+  sh -c 'psql -v ON_ERROR_STOP=1 -U "${POSTGRES_USER:-bridgeuser}" -d "$TARGET_DB"' << 'SQL'
+\set ro_user `printenv RO_USER`
+SELECT format('REVOKE SELECT ON public.delivery_confirmations_summary FROM %I', :'ro_user') \gexec
+SQL
+
+echo "[revoke-deliveries] Revoked SELECT on public.delivery_confirmations_summary in ${BRIDGE_DB} from ${RO_USER}."
