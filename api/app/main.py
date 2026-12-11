@@ -895,25 +895,57 @@ def _load_beneficiary_dataset(settings: Settings) -> Dict[str, Any]:
                   AND LEFT(e.id, 10) <> 'smoke-env-'
                 """,
             )
-            br_inkind = _fetchall(
+            br_inkind_envs = _fetchall(
                 conn,
                 """
-                SELECT e.benefit_program_mnemonic AS programme,
+                SELECT e.id,
+                       e.benefit_program_mnemonic AS programme,
                        e.cycle_code_mnemonic AS cycle_name,
                        COALESCE(NULLIF(e.benefit_code_mnemonic, ''), e.benefit_program_mnemonic) AS item_name,
                        COALESCE(NULLIF(e.measurement_unit, ''), 'UNITS') AS unit,
-                       COALESCE(SUM(e.number_of_disbursements), 0)::int AS env_beneficiaries,
-                       COALESCE(SUM(e.total_disbursement_quantity), 0)::float AS entitled_qty,
-                       COALESCE(SUM(CASE WHEN r.disbursement_id IS NOT NULL AND COALESCE(r.reversal_found, false) = false THEN d.disbursement_quantity ELSE 0 END), 0)::float AS delivered_qty
+                       COALESCE(e.number_of_disbursements, 0)::int AS env_beneficiaries,
+                       COALESCE(e.total_disbursement_quantity, 0)::float AS entitled_qty
                 FROM disbursement_envelopes e
-                LEFT JOIN disbursements d ON d.disbursement_envelope_id = e.id
-                LEFT JOIN disbursement_recons r ON r.disbursement_id = d.id
                 WHERE COALESCE(e.benefit_type, 'CASH_DIGITAL') <> 'CASH_DIGITAL'
                   AND LEFT(e.id, 10) <> 'smoke-env-'
-                GROUP BY 1, 2, 3, 4
-                ORDER BY 1, 2, 3, 4
+                ORDER BY 2, 3, 4, 5
                 """,
             )
+            try:
+                deliv_sum_rows = _fetchall(
+                    conn,
+                    """
+                    SELECT disbursement_envelope_id, kits_confirmed
+                    FROM public.delivery_confirmations_summary
+                    """,
+                )
+                deliv_by_env = {
+                    str(r["disbursement_envelope_id"]): float(r.get("kits_confirmed") or 0.0)
+                    for r in deliv_sum_rows
+                }
+            except psycopg2.Error:
+                conn.rollback()
+                deliv_by_env = {}
+
+            br_inkind_agg: Dict[tuple, Dict[str, Any]] = {}
+            for erow in br_inkind_envs:
+                key_ik = (erow["programme"], erow["cycle_name"], erow["item_name"], erow["unit"])
+                agg = br_inkind_agg.setdefault(
+                    key_ik,
+                    {
+                        "programme": erow["programme"],
+                        "cycle_name": erow["cycle_name"],
+                        "item_name": erow["item_name"],
+                        "unit": erow["unit"],
+                        "env_beneficiaries": 0,
+                        "entitled_qty": 0.0,
+                        "delivered_qty": 0.0,
+                    },
+                )
+                agg["env_beneficiaries"] += int(erow.get("env_beneficiaries") or 0)
+                agg["entitled_qty"] += float(erow.get("entitled_qty") or 0.0)
+                agg["delivered_qty"] += deliv_by_env.get(str(erow["id"]), 0.0)
+            br_inkind = list(br_inkind_agg.values())
 
         reg_map = {r["internal_record_id"]: r for r in reg_rows if r.get("internal_record_id")}
         list_map = {l["beneficiary_list_id"]: l for l in lists if l.get("beneficiary_list_id")}
@@ -1795,7 +1827,33 @@ def bridge_inkind_overview(f: BridgeFilters = Depends(_bridge_filters), settings
                 notif_row = _fetchone(conn, "SELECT COUNT(*) AS cnt FROM notification_logs")
                 notif_count = int((notif_row or {}).get("cnt") or 0)
             except psycopg2.errors.InsufficientPrivilege:
+                conn.rollback()
                 notif_count = 0
+
+            delivery_rows: Optional[List[Dict[str, Any]]] = None
+            env_ids_ik = [str(e["id"]) for e in env_rows]
+            if env_ids_ik:
+                try:
+                    delivery_rows = _fetchall(
+                        conn,
+                        """
+                        SELECT disbursement_envelope_id, kits_planned, kits_confirmed, last_confirmed_at
+                        FROM public.delivery_confirmations_summary
+                        WHERE disbursement_envelope_id = ANY(%s)
+                        """,
+                        (env_ids_ik,),
+                    )
+                except psycopg2.Error:
+                    conn.rollback()
+                    delivery_rows = None
+            else:
+                # No matching envelopes for current filter; still check view availability
+                try:
+                    _fetchall(conn, "SELECT 1 FROM public.delivery_confirmations_summary LIMIT 1")
+                    delivery_rows = []
+                except psycopg2.Error:
+                    conn.rollback()
+                    delivery_rows = None
 
         return compute_inkind_bridge_metrics(
             env_rows,
@@ -1803,6 +1861,7 @@ def bridge_inkind_overview(f: BridgeFilters = Depends(_bridge_filters), settings
             geo_rows,
             notif_count=notif_count,
             min_cell_size=m,
+            delivery_rows=delivery_rows,
         )
 
     return cache.get_or_set(key, _load)

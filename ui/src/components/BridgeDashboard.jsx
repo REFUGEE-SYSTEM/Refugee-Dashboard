@@ -688,11 +688,13 @@ export default function BridgeDashboard() {
         infoTooltip: "Distinct distribution partner agencies assigned.",
       },
       {
-        tone: "muted",
+        tone: ik.deliveries_confirmed && ik.deliveries_confirmed.value !== null && ik.deliveries_confirmed.value !== undefined ? "emerald" : "muted",
         label: "Deliveries confirmed",
-        value: "Not available",
-        sub: "No delivery feed yet",
-        infoTooltip: ik.deliveries_note || "Not available: no delivery confirmation feed yet.",
+        value: ik.deliveries_confirmed && ik.deliveries_confirmed.value !== null && ik.deliveries_confirmed.value !== undefined ? fmtCell(ik.deliveries_confirmed) : "Not available",
+        sub: ik.deliveries_confirmed && ik.deliveries_confirmed.value !== null && ik.deliveries_confirmed.value !== undefined ? (ik.deliveries_note || "") : "No delivery feed yet",
+        infoTooltip: ik.deliveries_confirmed && ik.deliveries_confirmed.value !== null && ik.deliveries_confirmed.value !== undefined
+          ? `Confirmed kit deliveries from field agencies (${ik.deliveries_note || ""}).`
+          : (ik.deliveries_note || "Not available: no delivery confirmation feed yet."),
       },
       {
         tone: "amber",

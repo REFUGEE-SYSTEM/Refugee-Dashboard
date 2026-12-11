@@ -593,6 +593,44 @@ class TestBridgeMetrics(unittest.TestCase):
                         self.assertNotIn("_", item["label"])
                         self.assertNotIn("people", item)
 
+    def test_inkind_delivery_confirmations_summary_and_fallback(self):
+        """In-kind deliveries_confirmed uses delivery_confirmations_summary and falls back cleanly when None."""
+        envs = [
+            {
+                "id": f"env-ik-{c}",
+                "benefit_program_mnemonic": "RWCNSP",
+                "cycle_code_mnemonic": f"Disbursement Cycle {c}",
+                "number_of_disbursements": 48,
+                "total_disbursement_quantity": qty,
+                "created_at": f"2026-12-0{c}T05:00:00Z",
+            }
+            for c, qty in ((2, 17), (3, 17), (4, 13), (5, 17), (6, 17), (7, 17), (8, 17))
+        ]
+        disbs = [
+            {"disbursement_envelope_id": f"env-ik-{c}", "disbursement_quantity": 1.0}
+            for c, qty in ((2, 17), (3, 17), (4, 13), (5, 17), (6, 17), (7, 17), (8, 17))
+            for _ in range(qty)
+        ]
+        delivery_rows = [
+            {"disbursement_envelope_id": "env-ik-7", "kits_planned": 17, "kits_confirmed": 17, "last_confirmed_at": "2026-12-09T09:37:00Z"},
+            {"disbursement_envelope_id": "env-ik-8", "kits_planned": 17, "kits_confirmed": 17, "last_confirmed_at": "2026-12-09T09:40:00Z"},
+        ]
+        ik = compute_inkind_bridge_metrics(envs, disbs, [], notif_count=0, delivery_rows=delivery_rows)
+        self.assertEqual(ik["kpis"]["kits_declared"]["value"], 115)
+        self.assertEqual(ik["kpis"]["deliveries_confirmed"]["value"], 34)
+        self.assertEqual(ik["kpis"]["deliveries_note"], "of 115 kits (29.6%)")
+        by_cyc = {c["cycle_name"]: c for c in ik["cycles"]}
+        self.assertEqual(by_cyc["Disbursement Cycle 7"]["delivered"], "17 of 17")
+        self.assertEqual(by_cyc["Disbursement Cycle 8"]["delivered"], "17 of 17")
+        self.assertEqual(by_cyc["Disbursement Cycle 4"]["delivered"], "0 of 13")
+        self.assertEqual(by_cyc["Disbursement Cycle 2"]["delivered"], "0 of 17")
+
+        # Fallback when view/grant missing (delivery_rows=None)
+        ik_none = compute_inkind_bridge_metrics(envs, disbs, [], notif_count=0, delivery_rows=None)
+        self.assertIsNone(ik_none["kpis"]["deliveries_confirmed"])
+        self.assertEqual(ik_none["kpis"]["deliveries_note"], "Not available: no delivery confirmation feed yet")
+        self.assertTrue(all(c["delivered"] == "Not available" for c in ik_none["cycles"]))
+
 
 if __name__ == "__main__":
     unittest.main()
