@@ -43,10 +43,17 @@ if [[ ! "$RO_USER" =~ ^[a-z_][a-z0-9_]*$ ]]; then
   exit 1
 fi
 
-REG_C="${REGISTRY_PG_CONTAINER:-refugee-registry-postgres-1}"
-PBMS_C="${PBMS_PG_CONTAINER:-refugee-pbms-postgres-1}"
-SPAR_C="${SPAR_PG_CONTAINER:-refugee-spar-postgres-1}"
-BRIDGE_C="${BRIDGE_PG_CONTAINER:-refugee-g2p-bridge-postgres-1}"
+resolve_pg() {
+  local proj="$1"
+  local c
+  c="$(docker ps --filter "label=com.docker.compose.project=${proj}" --filter "label=com.docker.compose.service=postgres" --format '{{.Names}}' | head -n 1)"
+  echo "${c:-${proj}-postgres-1}"
+}
+
+REG_C="${REGISTRY_PG_CONTAINER:-$(resolve_pg "${REGISTRY_COMPOSE_PROJECT:-refugee-registry}")}"
+PBMS_C="${PBMS_PG_CONTAINER:-$(resolve_pg "${PBMS_COMPOSE_PROJECT:-refugee-pbms}")}"
+SPAR_C="${SPAR_PG_CONTAINER:-$(resolve_pg "${SPAR_COMPOSE_PROJECT:-refugee-spar}")}"
+BRIDGE_C="${BRIDGE_PG_CONTAINER:-$(resolve_pg "${BRIDGE_COMPOSE_PROJECT:-refugee-g2p-bridge}")}"
 
 REG_DB="${REGISTRY_DB_NAME:-refugee_registry_db}"
 PBMS_DB="${PBMS_DB_NAME:-pbmsdb}"

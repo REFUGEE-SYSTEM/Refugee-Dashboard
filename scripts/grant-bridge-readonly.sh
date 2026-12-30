@@ -21,7 +21,9 @@ set +a
 
 RO_USER="${DASHBOARD_RO_USER:-dashboard_ro}"
 RO_PASS="${DASHBOARD_RO_PASSWORD:?DASHBOARD_RO_PASSWORD is required in .env}"
-BRIDGE_C="${BRIDGE_PG_CONTAINER:-refugee-g2p-bridge-postgres-1}"
+BRIDGE_PROJ="${BRIDGE_COMPOSE_PROJECT:-refugee-g2p-bridge}"
+BRIDGE_C="${BRIDGE_PG_CONTAINER:-$(docker ps --filter "label=com.docker.compose.project=${BRIDGE_PROJ}" --filter "label=com.docker.compose.service=postgres" --format '{{.Names}}' | head -n 1)}"
+BRIDGE_C="${BRIDGE_C:-${BRIDGE_PROJ}-postgres-1}"
 BRIDGE_DB="${BRIDGE_DB_NAME:-g2pbridgedb}"
 EB_DB="${EXAMPLEBANK_DB_NAME:-examplebankdb}"
 

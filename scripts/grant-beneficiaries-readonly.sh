@@ -20,7 +20,9 @@ source .env
 set +a
 
 RO_USER="${DASHBOARD_RO_USER:-dashboard_ro}"
-REG_C="${REGISTRY_PG_CONTAINER:-refugee-registry-postgres-1}"
+REG_PROJ="${REGISTRY_COMPOSE_PROJECT:-refugee-registry}"
+REG_C="${REGISTRY_PG_CONTAINER:-$(docker ps --filter "label=com.docker.compose.project=${REG_PROJ}" --filter "label=com.docker.compose.service=postgres" --format '{{.Names}}' | head -n 1)}"
+REG_C="${REG_C:-${REG_PROJ}-postgres-1}"
 REG_DB="${REGISTRY_DB_NAME:-refugee_registry_db}"
 
 export RO_USER
